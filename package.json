@@ -1,0 +1,38 @@
+{
+  "name": "dsh-plugin-music",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "本地个人音乐库、个人歌单维护和个性化推荐",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test web.test.mjs schedule.test.mjs tone.test.mjs",
+    "test:ui": "node ui-test.mjs && node latency-test.mjs"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

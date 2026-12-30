@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我的音乐 · DSH</title><link rel="stylesheet" href="/music/music.css"><script type="module" src="/music/music.js"></script></head>
+<body>
+<header>
+ <button class="brand" id="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 12v6m5-12v18m6-21v24m6-19v14m5-10v6"/></svg>我的音乐</button>
+ <form id="search"><input id="q" type="search" maxlength="100" placeholder="搜索曲名、歌手或专辑" aria-label="搜索"><button>搜索</button></form>
+ <button id="sync">同步</button><button id="accounts">账号</button><button id="settings" aria-label="外观和自动私选" title="外观和自动私选"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M3 6h8m4 0h6M3 12h3m4 0h11M3 18h11m4 0h3"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg></button>
+</header>
+<main><aside>
+<button class="nav active" id="forYou">为你推荐</button>
+<div id="lists"></div>
+</aside>
+<section>
+<div class="intro">
+<div><small id="kicker">PERSONAL RADIO</small><h1 id="title">今日推荐</h1><p id="desc">正在连接本机音乐库…</p></div>
+<div class="disc" aria-hidden="true"></div>
+</div>
+<div id="toolbar"><div id="modes"></div><select id="platform" aria-label="筛选音乐平台"><option value="qqmusic">QQ 音乐</option><option value="netease">网易云历史</option></select></div>
+<div id="actions"><button id="playAll" class="solid">▶　播放全部</button><button id="shuffle">换一批</button><span id="status" role="status"></span></div>
+<div id="rows" aria-live="polite"></div><button id="more" hidden>加载更多</button>
+</section></main>
+<div id="stage" hidden data-pane="lyrics" aria-label="正在播放">
+ <div class="stageTop"><button id="minimize" aria-label="收起播放页"><svg viewBox="0 0 24 24" width="22" height="22"><path d="m5 9 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> 返回</button>
+ <div class="switchPane"><button id="showText">歌词</button><button id="showNotes">评论</button></div><small id="stageQuality"></small></div>
+ <div class="stageGrid">
+  <div class="sleeve">
+   <div class="cover"><div class="disc"></div><img id="art" referrerpolicy="no-referrer" alt="" hidden></div>
+   <div class="caption"><h1 id="stageTitle"></h1><p id="stageArtist"></p></div>
+  </div>
+  <div id="verses" aria-label="同步歌词"></div>
+  <div class="notesPane"><div class="notesTitle"><strong>歌曲评论</strong><select id="sortNotes" aria-label="评论排序"><option value="hot">热评</option><option value="latest">最新</option><option value="recommended">推荐</option></select></div><div id="notes"></div></div>
+ </div>
+</div>
+<footer>
+ <button id="now" title="展开或收起播放页" disabled><strong>还未播放</strong><small>选择一首歌开始</small></button>
+ <div class="transport"><div><select id="playMode" aria-label="播放模式" title="播放模式"><option value="loop">列表循环</option><option value="sequential">顺序播放</option><option value="random">随机播放</option><option value="one_loop">单曲循环</option></select><button id="prev" aria-label="上一首">❙◀</button><button id="toggle" aria-label="播放或暂停">▶</button><button id="next" aria-label="下一首">▶❙</button><button id="queue">队列</button></div>
+ <div class="time"><span id="pos">0:00</span><input type="range" id="seek" aria-label="播放进度" min="0" max="1" value="0"><span id="dur">0:00</span></div></div>
+ <div id="audio"><small id="quality">无损优先</small><label>音量 <input type="range" id="volume" aria-label="播放音量" min="0" max="100" value="70"></label></div>
+</footer>
+<dialog id="dialog"><div id="dialogTitle"><h2></h2><button id="close" aria-label="关闭">✕</button></div><div id="detail"></div></dialog>
+<div id="toast" hidden role="status"></div>
+</body></html>

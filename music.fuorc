@@ -1,0 +1,13 @@
+from __main__ import launch
+config.PROVIDERS_STANDBY=[]
+config.ENABLE_MV_AS_STANDBY=0
+config.AUDIO_SELECT_POLICY='>>>'
+config.ENABLE_TRAY=False
+config.NOTIFY_ON_TRACK_CHANGED=False
+config.ALLOW_LAN_CONNECT=False
+config.LOG_TO_FILE=False
+config.local.MUSIC_FOLDERS=[]
+def fresh(app):
+    app.load_state=lambda: {}
+when('app.initialized',fresh)
+when('app.started',launch)

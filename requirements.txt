@@ -1,0 +1,9 @@
+feeluown @ https://github.com/feeluown/FeelUOwn/archive/d45bab45acfaaf896b78f6ee64ca1815e08effc1.zip
+fuo-qqmusic @ https://github.com/feeluown/feeluown-qqmusic/archive/36dff6e6dd95ea16e3f343fe94ae2c33717c7f3a.zip
+PyQt6>=6.8,<7
+PyQt6-WebEngine>=6.8,<7
+aionowplaying>=0.10
+pyshortcuts
+Pillow>=11.3,<14
+pywin32
+marshmallow>=3.13,<4
