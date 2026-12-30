@@ -43,6 +43,29 @@ const darkMode=matchMedia('(prefers-color-scheme: dark)')
 const defaults={mode:'auto',accent:'#087657',dense:false,art:true,follow:true}
 let autoColor='',artTimer
 const sceneColors={rain:'#537e99',road:'#bb6b36',dawn:'#c95e78',forest:'#168067',club:'#864db6',sea:'#0085aa',ink:'#596176',city:'#475fd1'}
+function arrangeSleeve(){
+  const intro=document.querySelector('.intro')
+  const show=appearance.art&&!!intro.querySelector('.coverZoom')
+  if(show===intro.classList.contains('illustrated'))return
+  intro.classList.toggle('illustrated',show)
+  if(show){
+    intro.append($('actions'))
+    $('platform').before($('status'))
+    $('playAll').after($('voteEdition'))
+  }else{
+    $('toolbar').after($('actions'))
+    $('actions').append($('status'))
+    if($('voteEdition'))$('title').after($('voteEdition'))
+  }
+}
+function coverViewer(img,title){
+  const large=node('canvas',null,'coverLarge')
+  large.width=img.width;large.height=img.height
+  large.getContext('2d').drawImage(img,0,0)
+  large.setAttribute('role','img')
+  large.setAttribute('aria-label',title+' · 私选封面')
+  dialog(title,'cover').append(large)
+}
 async function sleeve(edition,n){
   const key=edition.scene||Object.keys(sceneColors)[edition.created%8]
   autoColor=sceneColors[key]||appearance.accent
@@ -55,19 +78,26 @@ async function sleeve(edition,n){
     // Decode local bytes without allowing inline image URLs in the page policy.
     const bytesIn=Uint8Array.from(atob(art.image),c=>c.charCodeAt(0))
     const bitmap=await createImageBitmap(new Blob([bytesIn]))
-    const img=node('canvas',null,'editionArt')
+    const img=node('canvas',null,'coverPrint')
     try{
       if(n!==serial)return
       img.width=bitmap.width;img.height=bitmap.height
       img.getContext('2d').drawImage(bitmap,0,0)
     }finally{bitmap.close()}
     img.setAttribute('aria-hidden','true')
-    document.querySelector('main').prepend(img)
-    const canvas=document.createElement('canvas')
+    const zoom=btn('',()=>coverViewer(img,edition.title),'coverZoom')
+    zoom.title='放大查看封面'
+    zoom.setAttribute('aria-label',zoom.title)
+    zoom.append(img)
+    document.querySelector('.intro').prepend(zoom)
+    // Only the backdrop is downsampled. Keep the full composition on the sleeve.
+    const canvas=node('canvas',null,'editionArt')
+    canvas.setAttribute('aria-hidden','true')
     const size=40
     canvas.width=canvas.height=size
     const ctx=canvas.getContext('2d')
     ctx.drawImage(img,0,0,size,size)
+    document.querySelector('main').prepend(canvas)
     autoColor=artworkColor(ctx.getImageData(0,0,size,size).data,size,size)||'#787878'
     repaint()
   }catch{} // A missing image must never prevent music browsing.
@@ -85,6 +115,8 @@ function repaint(){
   for(const [key,color] of Object.entries(palette(appearance.follow&&autoColor||appearance.accent,dark)))root.style.setProperty('--'+key,color)
   root.classList.toggle('dense',appearance.dense)
   root.classList.toggle('noDisc',!appearance.art)
+  arrangeSleeve()
+  if(!$('stage').hidden)paintStageScene()
 }
 function changeLook(delta){
   Object.assign(appearance,delta)
@@ -232,8 +264,9 @@ function navigation(){
 }
 function start(title,desc,kind){
   for(const id of ['sync','playAll'])$(id).hidden=filter==='netease'
-  clearTimeout(artTimer);autoColor='';repaint()
+  document.querySelector('.intro .coverZoom')?.remove()
   document.querySelector('main>.editionArt')?.remove()
+  clearTimeout(artTimer);autoColor='';repaint()
   document.getElementById('episodeSwitch')?.remove()
   document.getElementById('voteEdition')?.remove()
   rows=[];clear($('rows'));$('playAll').disabled=true;$('more').hidden=true
@@ -261,6 +294,15 @@ function allEditions(){
     d.append(btn(label+' · '+ep.title+(ep.count?' · '+ep.count+' 首':''),()=>{close();return mix('personal',null,ep.created)},'episode'))
   }
 }
+function likeIcon(){
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  icon.setAttribute('viewBox','0 0 24 24')
+  icon.setAttribute('aria-hidden','true')
+  const shape=document.createElementNS(icon.namespaceURI,'path')
+  shape.setAttribute('d','M7 10v11H3V10h4Zm0 0c3-2 5-5 5-8 2 0 3 1 3 3l-1 4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7')
+  icon.append(shape)
+  return icon
+}
 function voteButton(edition){
   const b=btn('',async()=>{
     if(b.disabled)return
@@ -272,12 +314,7 @@ function voteButton(edition){
     }finally{b.disabled=false}
   },'voteEdition')
   b.id='voteEdition'
-  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
-  icon.setAttribute('viewBox','0 0 24 24')
-  icon.setAttribute('aria-hidden','true')
-  const shape=document.createElementNS(icon.namespaceURI,'path')
-  shape.setAttribute('d','M7 10v11H3V10h4Zm0 0c3-2 5-5 5-8 2 0 3 1 3 3l-1 4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H7')
-  icon.append(shape)
+  const icon=likeIcon()
   function paint(){
     b.setAttribute('aria-pressed',String(!!edition.upvoted))
     b.title=edition.upvoted?'取消这期的赞':'让以后的私选参考这期的风格和编排'
@@ -404,6 +441,7 @@ function render(){
 }
 let playIntent=0,waitingTrack=null,stageWaiting=false
 function markPlaying(key){
+  if(queueVisible())markQueue(key)
   for(const [i,item] of [...$('rows').querySelectorAll('.qqSong')].entries()){
     const current=item.dataset.key===key
     if(current===item.classList.contains('current'))continue
@@ -413,15 +451,15 @@ function markPlaying(key){
 }
 function waitingStatus(t){
   const now=$('now')
-  now.disabled=false
+  now.disabled=false;$('foldNotes').disabled=false
   now.replaceChildren(node('strong',t.title),node('small',[t.artist,'正在准备播放…'].filter(Boolean).join(' · ')))
   $('pos').textContent='0:00';$('dur').textContent=fmt(t.duration||0)
   $('seek').value=0;$('seek').disabled=true;$('quality').textContent='无损优先'
   markPlaying(t.key)
 }
-async function play(i,open=false){
-  if(filter!=='qqmusic')return
-  const set=rows.slice(0,3000),t=set[i]
+async function play(i,open=false,fromQueue=false){
+  if(!fromQueue&&filter!=='qqmusic')return
+  const set=fromQueue?queue:rows.slice(0,3000),t=set[i]
   if(!t)throw Error('请缩小播放列表')
   if(pendingKey===t.key){if(open)expand(t);return}
   const intent=++playIntent
@@ -429,7 +467,7 @@ async function play(i,open=false){
   if(open)expand(t)
   waitingStatus(t)
   try{
-    const edition=view==='home'&&mode==='personal'?activeEdition:view==='queue'?state.queueEdition:null
+    const edition=fromQueue?state.queueEdition:view==='home'&&mode==='personal'?activeEdition:null
     await rpc('play',{keys:set.map(x=>x.key),index:i,edition})
     if(intent===playIntent){state.queueActive=true;state.queueEdition=edition}
     if(intent!==playIntent)return
@@ -445,8 +483,9 @@ async function play(i,open=false){
 }
 let heartPending='',addingHeart=false
 function paintHearts(){
-  for(const [i,b] of [...$('rows').querySelectorAll('button.heart')].entries()){
-    const t=rows[i]
+  for(const [host,items] of [[$('rows'),rows],[$('queueList'),queue]])
+  for(const [i,b] of host.querySelectorAll('button.heart').entries()){
+    const t=items[i]
     if(!t)continue
     const pending=heartPending===t.key
     const liked=!!t.liked||(pending&&addingHeart)
@@ -501,7 +540,7 @@ async function changeHeart(t,target,remove){
       const home=await rpc('home')
       const likes=home.lists.find(x=>x.kind==='likes'&&x.source==='qqmusic')
       const old=state.lists.find(x=>x.key===target.key)
-      if(likes&&old&&likes.key===target.key&&home.version>=version&&home.version<=version+1&&home.editionAt===state.editionAt&&old.complete===likes.complete&&view!=='queue'&&current!==target.key&&home.lists.length===state.lists.length){
+      if(likes&&old&&likes.key===target.key&&home.version>=version&&home.version<=version+1&&home.editionAt===state.editionAt&&old.complete===likes.complete&&current!==target.key&&home.lists.length===state.lists.length){
         const changed=home.lists.some(x=>x.key!==target.key&&!state.lists.some(y=>y.key===x.key&&y.count===x.count&&y.complete===x.complete))
         if(!changed&&home.providers.qqmusic?.at===state.providers.qqmusic?.at){
           version=home.version;state=home;navigation();paintHearts();return
@@ -522,7 +561,7 @@ function defaultList(){
   if(saved!=='current-year')return saved
   return writableLists().find(x=>x.name===String(new Date().getFullYear()))?.key||''
 }
-function choosePlaylist(t,batch=false,selected=defaultList()){
+function choosePlaylist(t,batch=false,selected=defaultList(),sourceRows=rows){
   const d=dialog('加入歌单','addToPlaylist')
   const targets=writableLists()
   d.append(node('strong',t.title),node('p',t.artist))
@@ -532,7 +571,7 @@ function choosePlaylist(t,batch=false,selected=defaultList()){
   targets.forEach(x=>select.append(new Option(x.name+' · '+x.count+' 首',x.key)))
   if(selected&&targets.some(x=>x.key===selected))select.value=selected
   d.append(select,node('p','自动跳过重复歌曲，不改变红心。'))
-  const items=batch?rows.slice():[t],boxes=[]
+  const items=batch?sourceRows.slice():[t],boxes=[]
   if(batch){
     d.append(btn('全选',()=>boxes.forEach(b=>b.checked=true)),btn('清空选择',()=>boxes.forEach(b=>b.checked=false)))
     for(const item of items){
@@ -540,14 +579,14 @@ function choosePlaylist(t,batch=false,selected=defaultList()){
       box.type='checkbox';box.checked=item.key===t.key;boxes.push(box)
       label.append(box,node('span',item.title+' · '+item.artist));d.append(label)
     }
-  }else if(rows.length>1&&rows.length<=30)d.append(btn('批量选择',()=>choosePlaylist(t,true,select.value)))
+  }else if(sourceRows.length>1&&sourceRows.length<=30)d.append(btn('批量选择',()=>choosePlaylist(t,true,select.value,sourceRows)))
   d.append(btn('预览加入',async()=>{
     const keys=items.filter((_,i)=>!batch||boxes[i].checked).map(t=>t.key)
     if(!select.value||!keys.length)throw Error('请选择歌单和曲目')
     review(await rpc('addToPlaylist',{keys,target:select.value}))
   },'solid'))
 }
-function edit(t){
+function edit(t,fromQueue=false){
   const d=dialog('维护歌单','edit')
   d.append(node('strong',t.title),node('p',t.artist+' · '+names[t.source]))
   const items=state.lists.filter(x=>x.source==='qqmusic'&&x.kind==='own'&&x.complete)
@@ -561,7 +600,7 @@ function edit(t){
     review(await rpc('edit',{key:t.key,target:select.value,action:'add'}))
   },'solid'))
   const x=state.lists.find(x=>x.key===current)
-  if(view==='list'&&x&&x.kind==='own'&&x.complete)d.append(btn('从当前歌单移除…',async()=>review(await rpc('edit',{key:t.key,target:x.key,action:'remove'})),'warn'))
+  if(!fromQueue&&view==='list'&&x&&x.kind==='own'&&x.complete)d.append(btn('从当前歌单移除…',async()=>review(await rpc('edit',{key:t.key,target:x.key,action:'remove'})),'warn'))
   d.append(node('p','只影响个人推荐'),btn(t.rating===1?'已偏好这首':'多推荐类似歌曲',async()=>{await rpc('feedback',{key:t.key,event:'love'});t.rating=1;close();error('偏好已保存在本机')}),btn('减少推荐这首',async()=>{await rpc('feedback',{key:t.key,event:'less'});close();if(view==='home')await mix(mode,null,mode==='personal'?activeEdition:undefined,true)}),btn('清除偏好',async()=>{await rpc('feedback',{key:t.key,event:'reset'});t.rating=0;close();render()}))
 }
 function review(plan){
@@ -599,10 +638,10 @@ function player(p){
     markPlaying(next)
   }
   latest=p;latestAt=performance.now()
-  $('seek').disabled=false;$('now').disabled=!next
+  $('seek').disabled=false;$('now').disabled=!next;$('foldNotes').disabled=!next
   if(expanded()){
     if(next)paintStage(p)
-    else if(p.state==='stopped'&&!pendingKey)collapse()
+    else {spinState(null);if(p.state==='stopped'&&!pendingKey)collapse()}
   }
   if(document.activeElement!==$('playMode'))$('playMode').value=p.mode||'loop'
   if(playing!==next){playing=next;markPlaying(next)}
@@ -630,7 +669,6 @@ async function load(){
   state=home;version=state.version;display(state);navigation()
   if(first)agentStamp=JSON.stringify(home.agent)
   if(request!==serial)return
-  if(first&&home.queueActive&&!isKnown(home.queueEdition))return showQueue()
   if(dayChanged&&!home.queueActive&&!first)manualEdition=false
   if(view==='home'&&!hadEdition&&state.edition?.title)mode='personal'
   if(view==='home'&&mode==='personal'&&!state.edition?.title)mode='daily'
@@ -641,7 +679,6 @@ async function load(){
   }
   else if(view==='search')await search(mode)
   else if(view==='history')await historyView()
-  else if(view==='queue')await showQueue()
   else if(view==='selection')show(await rpc('selection',{keys:rows.map(t=>t.key)}))
   if($('dialog').open&&dialogType==='account')connection()
 }
@@ -667,14 +704,78 @@ $('accounts').onclick=connection;$('sync').onclick=run(async()=>{await rpc('sync
 $('close').onclick=close;$('playAll').onclick=run(()=>play(0))
 $('shuffle').onclick=run(()=>mix(mode,Date.now()))
 $('platform').onchange=run(()=>{filter=$('platform').value;return filter==='netease'?historyView():mix()})
-async function showQueue(){
-  if(expanded())collapse()
-  const n=++serial
-  filter=$('platform').value='qqmusic';view='queue';current=''
-  const items=await rpc('queue')
-  if(n===serial){queue=items;start('播放队列',queue.length+' 首','UP NEXT');show(queue)}
+// The drawer has its own request lifetime and never replaces the current song list.
+let queueRequest=0,commentsFromList=false
+const queueVisible=()=>!$('queueLayer').hidden
+function queueOpen(open){
+  $('queueLayer').hidden=!open
+  $('queue').setAttribute('aria-expanded',String(open))
+  for(const surface of document.querySelectorAll('body>header,body>main,#stage'))surface.inert=open
+  if(open)$('queueClose').focus({preventScroll:true})
+  else{
+    ++queueRequest
+    clear($('queueList'))
+    $('queue').focus({preventScroll:true})
+  }
 }
-$('queue').onclick=run(()=>{if(expanded())collapse();return showQueue()})
+function markQueue(key){
+  const list=$('queueList')
+  const old=list.querySelector('[aria-current]')
+  if(old)old.removeAttribute('aria-current')
+  const i=queue.findIndex(t=>t.key===key)
+  const item=i<0?null:list.children[i]
+  if(item?.classList.contains('qTrack'))item.setAttribute('aria-current','true')
+  $('locateQueue').disabled=!item?.classList.contains('qTrack')
+}
+function locateQueue(){
+  const list=$('queueList'),row=list.querySelector('[aria-current]')
+  if(row)list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-(list.clientHeight-row.offsetHeight)/2
+}
+function queueRow(t,i){
+  const row=node('div',null,'qTrack')
+  const pick=btn('',async()=>{
+    if((pendingKey||playing)===t.key){queueOpen(false);return}
+    await play(i,false,true)
+  },'qPlay')
+  const meta=node('span')
+  meta.append(node('strong',t.title),node('small',t.artist||'未知歌手'))
+  pick.append(node('span',String(i+1).padStart(2,'0'),'num'),meta)
+  const add=btn('＋',()=>choosePlaylist(t,false,defaultList(),queue),'qAdd')
+  add.title='加入歌单 · '+t.title
+  add.setAttribute('aria-label',add.title)
+  const more=btn('•••',()=>edit(t,true),'qMore')
+  more.title='维护歌单和推荐偏好'
+  more.setAttribute('aria-label',more.title+' · '+t.title)
+  row.append(pick,node('span',fmt(t.duration||0),'len'),add,btn('',()=>askHeart(t),'heart'),more)
+  return row
+}
+async function loadQueue(){
+  const request=++queueRequest,list=$('queueList')
+  $('locateQueue').disabled=true
+  $('queueCount').textContent=''
+  list.replaceChildren(node('p','正在读取队列…','empty'))
+  try{
+    const items=await rpc('queue')
+    if(request!==queueRequest||!queueVisible())return
+    queue=items
+    $('queueCount').textContent=items.length+' 首'
+    if(!items.length){list.replaceChildren(node('p','队列为空','empty'));return}
+    list.replaceChildren(...items.map(queueRow))
+    paintHearts()
+    markQueue(pendingKey||playing)
+    locateQueue()
+  }catch(e){
+    if(request!==queueRequest||!queueVisible())return
+    list.replaceChildren(node('p','暂时无法读取队列','empty'),btn('重试',loadQueue))
+  }
+}
+$('queue').onclick=()=>{
+  queueOpen(!queueVisible())
+  if(queueVisible())loadQueue()
+}
+$('queueClose').onclick=()=>queueOpen(false)
+$('locateQueue').onclick=locateQueue
+$('queueLayer').onclick=e=>{if(e.target===$('queueLayer'))queueOpen(false)}
 for(const [id,action] of [['prev','previous'],['next','next'],['toggle','toggle']])$(id).onclick=run(async()=>{if(!playing&&!pendingKey){
     if(!rows.length||filter!=='qqmusic')return error('请先选择一首 QQ 音乐歌曲')
     return play(action==='previous'?Math.min(rows.length,3000)-1:0)
@@ -684,7 +785,7 @@ for(const action of ['seek','volume'])$(action).onchange=run(async e=>{await rpc
 $('playMode').onchange=run(async e=>{
   const value=e.target.value;e.target.blur()
   player(await rpc('control',{action:'mode',value}))
-  if(view==='queue')await showQueue()
+  if(queueVisible())await loadQueue()
 })
 async function openPortrait(edition){
   const d=dialog('我的听歌画像','taste')
@@ -748,26 +849,82 @@ async function openPortrait(edition){
 
 let latest={},stageKey='',songTicket=0,commentTicket=0,lines=[],activeLine=-1,lineTimer=0,followAt=0,loadingTimer=0,latestAt=0,pendingKey='',pendingAt=0
 const expanded=()=>!$('stage').hidden
+const viewKey='dsh.music.stageView.v1'
+function setArtView(view){
+  if(!['still','record','sleeve'].includes(view))view='record'
+  $('stage').dataset.view=view
+  for(const button of document.querySelectorAll('.artModes button')){
+    button.setAttribute('aria-pressed',String(button.dataset.view===view))
+  }
+  // Move the existing cover between sleeve and record, without another image request.
+  const target=view==='record'?$('label'):$('jacket')
+  if($('artwork').parentNode!==target)target.append($('artwork'))
+}
+let savedView
+try{savedView=localStorage.getItem(viewKey)}catch{}
+setArtView(savedView)
+for(const button of document.querySelectorAll('.artModes button')){
+  button.onclick=()=>{
+    setArtView(button.dataset.view)
+    try{localStorage.setItem(viewKey,button.dataset.view)}catch{}
+  }
+}
+function paintStageScene(){
+  const source=appearance.art&&document.querySelector('.coverPrint')
+  for(const dest of [$('stageScene'),$('editionLabel')]){
+    dest.hidden=!source
+    if(!source)continue
+    dest.width=source.width;dest.height=source.height
+    dest.getContext('2d').drawImage(source,0,0)
+  }
+}
+function spinState(p){
+  $('stage').classList.toggle('isPlaying',!!(expanded()&&!document.hidden&&!pendingKey&&p?.key&&p.state==='playing'))
+}
 function collapse(){
-  $('stage').hidden=true
+  $('stage').hidden=true;spinState(null)
+  commentsFromList=false;foldComments(true)
   document.body.classList.remove('expanded')
   ++songTicket;++commentTicket;clearInterval(lineTimer);clearTimeout(loadingTimer)
+  noteSizes.disconnect()
   stageKey='';stageWaiting=false;lines=[];clear($('verses'));clear($('notes'))
   $('art').removeAttribute('src')
   $('now').focus({preventScroll:true})
 }
-function pane(name){
-  $('stage').dataset.pane=name
-  $('showText').setAttribute('aria-pressed',String(name==='lyrics'))
-  $('showNotes').setAttribute('aria-pressed',String(name==='notes'))
-  if(name==='lyrics'){activeLine=-1;followAt=0;syncLines()}
+function notesIfVisible(){
+  if(expanded()&&stageKey&&!stageWaiting&&!$('notes').hasChildNodes()&&$('commentPane').getClientRects().length)
+    requestNotes(songTicket,stageKey)
+}
+function foldComments(folded){
+  $('stage').classList.toggle('folded',folded)
+  $('foldNotes').setAttribute('aria-expanded',String(!folded))
+  const button=$('foldNotes')
+  button.title=folded?'展开评论':'收起评论'
+  button.setAttribute('aria-label',button.title)
+  if(expanded()){
+    notesIfVisible()
+    activeLine=-1;followAt=0;syncLines()
+  }
+}
+$('foldNotes').onclick=()=>{
+  if(queueVisible()){
+    queueOpen(false)
+    if(expanded()&&!$('stage').classList.contains('folded'))return
+  }
+  if(!expanded()){
+    expand()
+    if(!expanded())return
+    commentsFromList=true
+  }else if(commentsFromList){collapse();return}
+  foldComments(!$('stage').classList.contains('folded'))
 }
 function expand(p=waitingTrack||latest){
   if(!p?.key)return
   const opening=!expanded()
   $('stage').hidden=false;document.body.classList.add('expanded')
   if(opening){
-    pane('lyrics')
+    paintStageScene()
+    foldComments(true)
     requestAnimationFrame(()=>{if(expanded())$('minimize').focus({preventScroll:true})})
     clearInterval(lineTimer);lineTimer=setInterval(syncLines,150)
   }
@@ -775,6 +932,7 @@ function expand(p=waitingTrack||latest){
 }
 function paintStage(p){
   if(!expanded()||!p.key)return
+  spinState(p)
   if(p.key!==stageKey||stageWaiting!==!!pendingKey){
     stageWaiting=!!pendingKey
     stageKey=p.key;const ticket=++songTicket
@@ -789,7 +947,7 @@ function paintStage(p){
       $('verses').firstChild.textContent='正在准备播放…'
     }else{
       requestLines(ticket,p.key,0)
-      requestNotes(ticket,p.key)
+      notesIfVisible()
     }
   }
   $('stageArtist').textContent=[p.artist,p.album].filter(Boolean).join(' · ')
@@ -838,13 +996,43 @@ function syncLines(){
   const line=host.children[Math.max(0,i)]
   if(line)host.scrollTo({top:line.offsetTop-(host.clientHeight-line.offsetHeight)/2,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
 }
+const noteSizes=new ResizeObserver(entries=>{
+  for(const {target:body} of entries){
+    if(body.clientWidth&&!body.classList.contains('full'))
+      body.nextElementSibling.hidden=body.scrollHeight<=body.clientHeight+1
+  }
+})
 function commentNode(x){
-  const item=node('article',null,'comment')
-  item.append(node('strong',x.name),node('small',(x.time?new Date(x.time*1000).toLocaleDateString()+' · ':'')+x.likes+' 人赞过'),node('p',String(x.text||'').replace(/\\n/g,'\n')))
+  const item=node('article',null,'comment'),by=node('div',null,'noteBy')
+  const name=String(x.name||'').trim()||'听友'
+  const initial=node('span',Array.from(name)[0],'noteInitial')
+  initial.setAttribute('aria-hidden','true')
+  const author=node('strong',name)
+  author.title=name
+  by.append(initial,author)
+  if(x.time)by.append(node('time',new Date(x.time*1000).toLocaleDateString()))
+  const likes=node('span',null,'noteLikes')
+  likes.append(likeIcon(),String(x.likes??0))
+  likes.title=(x.likes??0)+' 人赞过'
+  likes.setAttribute('role','img')
+  likes.setAttribute('aria-label',likes.title)
+  by.append(likes)
+  const body=node('p',String(x.text||'').replace(/\\n/g,'\n'))
+  const more=btn('展开全文',()=>{
+    const full=body.classList.toggle('full')
+    more.textContent=full?'收起':'展开全文'
+    more.setAttribute('aria-expanded',String(full))
+    if(!full)item.scrollIntoView({block:'nearest'})
+  },'readMore')
+  more.hidden=true
+  more.setAttribute('aria-expanded','false')
+  item.append(by,body,more)
+  noteSizes.observe(body)
   return item
 }
 async function requestNotes(ticket,key){
   const n=++commentTicket,sort=$('sortNotes').value,host=$('notes')
+  noteSizes.disconnect()
   clear(host);host.append(node('p','正在读取评论…'))
   let result
   try{result=await rpc('comments',{key,sort})}catch{}
@@ -856,13 +1044,19 @@ async function requestNotes(ticket,key){
 $('art').onload=()=>{$('art').hidden=false}
 $('art').onerror=()=>{$('art').hidden=true}
 $('sortNotes').onchange=()=>requestNotes(songTicket,stageKey)
-$('showText').onclick=()=>pane('lyrics')
-$('showNotes').onclick=()=>pane('notes')
-$('now').onclick=()=>expanded()?collapse():expand()
+$('now').onclick=()=>{
+  if(queueVisible()){queueOpen(false);if(!expanded())expand();return}
+  if(expanded())collapse()
+  else expand()
+}
 $('minimize').onclick=collapse
 for(const event of ['wheel','touchstart','touchmove','keydown'])$('verses').addEventListener(event,()=>followAt=performance.now()+4500,{passive:true})
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&expanded()&&!$('dialog').open)collapse()})
-window.addEventListener('resize',()=>{if(expanded()){activeLine=-1;syncLines()}})
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||$('dialog').open)return
+  if(queueVisible())queueOpen(false)
+  else if(expanded())collapse()
+})
+window.addEventListener('resize',()=>{if(expanded()){activeLine=-1;syncLines();notesIfVisible()}})
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()})
+document.addEventListener('visibilitychange',()=>{spinState(latest);if(!document.hidden)poll()})
 load().catch(e=>error(e.message)).finally(poll)

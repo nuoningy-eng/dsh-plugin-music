@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-music",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "本地个人音乐库、个人歌单维护和个性化推荐",
   "main": "./index.mjs",

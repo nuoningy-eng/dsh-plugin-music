@@ -7,7 +7,7 @@ import {mkdirSync} from 'node:fs'
 mkdirSync('.runtime',{recursive:true})
 const {chromium}=createRequire(import.meta.url)('playwright')
 const bridge=new Bridge()
-let mock=true,coverImage
+let mock=true,coverImage,simPlaying=false,notesCalls=0,missingInQueue=false
 let playmode='loop',position=24,fixtureKey='qqmusic:3'
 const hearts=new Set(['qqmusic:1','qqmusic:3','qqmusic:5','qqmusic:7'])
 let pending,commits=0,selection
@@ -20,6 +20,7 @@ const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
    const group=(name,count)=>({name,count,keys:['qqmusic:1'],examples:[{title:'夜空里',artist:'汀洲'},{title:'等一阵风',artist:'远山'}]})
    return {total:90,labeled:60,both:15,excluded:1,events:{finish:3,skip:1,positive:2},axes:{style:[group('独立与摇滚',24),group('民谣与唱作',22),group('华语流行',14)],language:[group('器乐',20)],sound:[group('木吉他',9)],theme:[],mood:[],version:[],year:[]}}
  }
+ if(op==='queue')return Array.from({length:88},(_,i)=>({key:i===46&&!missingInQueue?fixtureKey:'qqmusic:'+(100+i),title:'模拟歌曲 '+(i+1),artist:'示例歌手',source:'qqmusic',duration:190}))
  if(op==='play'){playCalls++;fixtureKey=keys[index];return {queued:keys.length}}
  if(op==='control'&&action==='seek')position=value
  if(op==='artRead'&&edition===499)return {image:coverImage}
@@ -30,10 +31,15 @@ const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
  }
  if(full)return {upvoted:votes.has(edition),...(editions.find(ep=>ep.created===edition)||editions[0]),summary:'个人歌单',insights:['示例画像'],tracks:synthetic({op:'mix'})}
  if(op==='control'&&action==='mode')playmode=value
- const l={key:fixtureKey,title:'岛屿的黄昏',artist:'清禾',album:'穿过蓝色港口',codec:'flac',hz:48000,source:'qqmusic',mode:playmode,state:'paused',position,duration:180,volume:70}
+ const l={key:fixtureKey,title:'岛屿的黄昏',artist:'清禾',album:'穿过蓝色港口',codec:'flac',hz:48000,source:'qqmusic',mode:playmode,state:simPlaying?'playing':'paused',position,duration:180,volume:70}
  const providers={qqmusic:{connected:true}}
  if(op==='control')return l
- if(op==='comments')return [{name:'示例',text:sort+' <a>文本</a>',likes:4,time:1798609200}]
+ if(op==='comments')notesCalls++
+ if(op==='comments')return [
+   {name:'示例',text:sort+' <a>文本</a>',likes:4,time:1798609200},
+   {name:'听海的人',text:'傍晚出发，每一站都停一小会。'.repeat(25),likes:3,time:1798509200},
+   ...Array.from({length:10},(_,i)=>({name:'听众'+i,text:'第'+i+'条留言',likes:0,time:1798309200-i*86400}))
+ ]
  if(op==='list'&&key==='netease:7')return [{key:'netease:8',title:'历史',source:'netease',duration:60}]
  if(op==='addToPlaylist')selection=keys
  if(op==='addToPlaylist')return {batch:true,year:'2026',changes:[{index:0,op:'add',track:{title:'示例',artist:'甲'},source:'qqmusic',target:'2026'}],issues:[]}
@@ -102,7 +108,7 @@ try{
  assert.equal(await page.locator('#episodeSwitch option').count(),5)
  const checkEdition=async n=>page.waitForFunction(n=>document.querySelector('#episodeSwitch select')?.value===String(501-n)&&document.querySelector('#title').innerText==='私选示例 '+n,n)
  await checkEdition(2)
- const art=page.locator('main>.editionArt')
+ const art=page.locator('.coverPrint')
  await art.waitFor({state:'visible',timeout:5000})
  assert.equal(await art.evaluate(el=>el.width),1)
  const colors=()=>page.evaluate(()=>{
@@ -114,10 +120,204 @@ try{
  assert.equal(new Set(teal).size,1)
  const [r,g,b]=teal[0].match(/\d+/g).map(Number)
  assert.ok(g>b&&b>r)
- assert.ok(await art.evaluate(el=>el.clientHeight>=document.querySelector('section').clientHeight&&el.getContext('2d').getImageData(0,0,1,1).data[3]>0))
+  const orig = page.viewportSize(), sizes = [[320,640],[390,844],[680,440],[681,710],[851,740],[1024,660],[1440,900],[2560,1440]];
+  const near = (a,b) => Math.abs(a-b) <= 0.02;
+  const overlap = (a,b) => a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height;
+  try {
+    for (const [width,height] of sizes) {
+      await page.setViewportSize({width,height});
+      await page.locator('#title').evaluate(el=>{el.textContent='夜行列车与海港的灯火 · 像一场久违的告别'})
+      await page.locator('#desc').evaluate(el=>{el.prepend('沿海岸一直走到打烊的咖啡馆，听听一把木吉他和傍晚的潮声。')})
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const m = await page.evaluate(() => {
+        const c = document.querySelector('button.coverZoom canvas.coverPrint'), r = c.getBoundingClientRect();
+        const t = document.querySelector('#title').getBoundingClientRect();
+        return { c:{...r.toJSON(), iw:c.width, ih:c.height}, t:t.toJSON(), zoom:c.parentElement.getBoundingClientRect().toJSON(),
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 ||
+            [...document.querySelectorAll('section')].some(s => s.scrollWidth > s.clientWidth + 1) };
+      });
+      assert(m.c.width > 0 && m.c.height > 0 && m.c.iw > 0 && m.c.ih > 0 && near(m.c.width/m.c.height, m.c.iw/m.c.ih), 'cover ratio/no crop');
+      assert(!overlap(m.zoom, m.t), 'zoom control clear of title');
+      assert(!m.overflow, 'horizontal overflow at '+width);
+      const zoomBtn=page.locator('button.coverZoom')
+      await zoomBtn.hover()
+      const z=await zoomBtn.evaluate(btn=>{
+        const sec=btn.closest('section'),sr=sec.getBoundingClientRect()
+        const cvs=btn.querySelector('.coverPrint'),cr=cvs.getBoundingClientRect()
+        const bs=getComputedStyle(btn),bar=document.querySelector('#toolbar').getBoundingClientRect()
+        return {x:cr.right-sr.left-sec.clientWidth+sec.scrollLeft,y:cr.top-sr.top+sec.scrollTop,
+          mask:getComputedStyle(cvs).maskImage,bg:bs.backgroundColor,shadow:bs.boxShadow,hit:btn.getBoundingClientRect().bottom>bar.top+1,passive:getComputedStyle(cvs).pointerEvents}
+      })
+      assert(Math.abs(z.x)<2&&Math.abs(z.y)<2,'cover edges at '+width+JSON.stringify(z))
+      assert.match(z.mask,/gradient/)
+      assert.equal(z.bg,'rgba(0, 0, 0, 0)')
+      assert.equal(z.shadow,'none')
+      assert(!z.hit)
+      assert.equal(z.passive,'none')
+      await zoomBtn.click()
+      const dlg = page.locator('#dialog');
+      await dlg.waitFor({state:'visible'});
+      const b = await dlg.locator('canvas.coverLarge').boundingBox();
+      assert(b && b.x >= -1 && b.y >= -1 && b.x+b.width <= width+1 && b.y+b.height <= height+1, 'dialog fits');
+      await page.keyboard.press('Escape');
+      await dlg.waitFor({state:'hidden'});
+      await page.locator('#desc').evaluate(el=>el.firstChild.remove())
+    }
+  } finally {
+    await page.setViewportSize(orig);
+    await page.locator('#title').evaluate(el=>{el.textContent='私选示例 2'})
+  }
+ await page.locator('section').evaluate(el=>el.scrollTop=0)
+ const layered=await art.evaluate(canvas=>{
+   const r=canvas.getBoundingClientRect(),heart=document.querySelector('.song .heart')
+   const h=heart.getBoundingClientRect(),x=h.left+h.width/2,y=h.top+h.height/2
+   return r.top<y&&r.bottom>y&&r.left<x&&r.right>x&&heart.contains(document.elementFromPoint(x,y))
+ })
+ assert.ok(layered,'first song heart remains clickable over cover')
+ assert.equal(playCalls,0)
+ assert.ok(await art.evaluate(el=>getComputedStyle(el).objectFit==='contain'&&el.getContext('2d').getImageData(0,0,1,1).data[3]>0))
+ await page.locator('#now').click()
+ await page.locator('#stage').waitFor()
+ assert.equal(await page.locator('#stageScene').isVisible(),true)
+ assert.equal(await page.locator('#verses').evaluate(e=>getComputedStyle(e).getPropertyValue('--spot')),await page.locator('#playAll').evaluate(e=>getComputedStyle(e).getPropertyValue('--spot')))
+ {
+  await page.setViewportSize({ width: 1160, height: 760 });
+  const snap = () => page.evaluate(() => {
+    const r = s => { const b = document.querySelector(s)?.getBoundingClientRect(); return b && { x: b.x, y: b.y, w: b.width, h: b.height }; };
+    return { url: location.href, stage: r('#stage'), fold: r('#foldNotes'), queue: r('#queue') };
+  });
+  const before = await snap();
+  assert(before.stage && before.fold && before.queue && before.fold.x + before.fold.w <= before.queue.x + 1, 'comments and queue side by side');
+  await page.click('#queue'); const panel = page.locator('#queuePanel'); await panel.waitFor({ state: 'visible' });
+  await panel.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+  const pb = await panel.boundingBox(), fb = await page.locator('footer').boundingBox();
+  assert(pb && pb.x >= 1160 / 2 - 80 && pb.x + pb.width <= 1161 && pb.width >= 1160 * 0.4 && pb.y >= 0 && pb.y + pb.height <= 761, 'panel in right half');
+  assert(fb && fb.y >= 0 && fb.y + fb.height <= 761 && fb.height > 0, 'footer visible');
+  assert(Math.abs(pb.y+pb.height-fb.y)<2,'queue ends above player')
+  await page.locator('#queueList [aria-current=true]').waitFor({state:'attached'})
+  await page.locator('#queueList').evaluate(el=>el.scrollTop=0)
+  await page.click('#locateQueue');
+  const cur = page.locator('#queueList [aria-current="true"]').first();
+  assert(await cur.isVisible(), 'current queue item located and visible');
+  const bounds=await cur.boundingBox()
+  assert(bounds.y>=pb.y&&bounds.y+bounds.height<fb.y,'current item scrolled into view')
+  await page.keyboard.press('Escape'); await panel.waitFor({ state: 'hidden' });
+  const after = await snap();
+  assert(after.url === before.url && JSON.stringify([after.stage, after.fold, after.queue]) === JSON.stringify([before.stage, before.fold, before.queue]), 'page preserved');
+ }
+ const setPlayback=async active=>{
+   simPlaying=active
+   await page.waitForFunction(value=>document.querySelector('#stage').classList.contains('isPlaying')===value,active)
+ }
+ {
+  const ang = () => page.evaluate(() => { const t = getComputedStyle(document.querySelector('#stage .rotor')).transform; const m = new DOMMatrixReadOnly(t === 'none' ? undefined : t); return Math.atan2(m.b, m.a) * 180 / Math.PI; });
+  const dAng = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  const frames = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const spin = (a) => page.waitForFunction(a0 => { const t = getComputedStyle(document.querySelector('#stage .rotor')).transform; const m = new DOMMatrixReadOnly(t === 'none' ? undefined : t); const x = Math.atan2(m.b, m.a) * 180 / Math.PI; return Math.abs(((x - a0 + 540) % 360) - 180) > 1e-3; }, a, { timeout: 2000 });
+  await setPlayback(false);
+  assert.ok(!(await page.$eval('#stage', el => el.classList.contains('isPlaying'))), 'default paused');
+  assert.equal(await page.getAttribute('#recordView', 'aria-pressed'), 'true', 'default vinyl');
+  const a0 = await ang();
+  await frames();
+  assert.ok(dAng(a0, await ang()) < 1e-3, 'paused holds angle');
+  await setPlayback(true);
+  await spin(a0);
+  await setPlayback(false);
+  await frames();const a2 = await ang();
+  await frames();
+  assert.ok(dAng(a2, await ang()) < 1e-3, 'pause holds angle');
+  await setPlayback(true);
+  await spin(a2);
+  await page.click('#stillView');
+  assert.equal(await page.getAttribute('#recordView', 'aria-pressed'), 'false', 'static cover');
+  const a3 = await ang();
+  await frames();
+  assert.ok(dAng(a3, await ang()) < 1e-3, 'static does not rotate');
+  await page.click('#recordView');
+  assert.equal(await page.getAttribute('#recordView', 'aria-pressed'), 'true', 'vinyl restored');
+  await spin(a3);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await setPlayback(true); await frames();const a4 = await ang(); await frames(); assert.ok(dAng(a4, await ang()) < 1e-3, 'reduced motion stops');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+ }
+ await page.click('#sleeveView')
+ assert.equal(await page.locator('#jacket #artwork').count(),1)
+ const bubble=page.getByRole('button',{name:'展开评论'})
+ assert.ok(await bubble.locator('svg').isVisible())
+ assert.equal((await bubble.textContent()).trim(),'')
+ assert.equal(notesCalls,0)
+ assert.ok(await page.locator('#commentPane').isHidden())
+ await bubble.press('Enter')
+ await page.locator('#notes .comment').first().waitFor()
+ assert.equal(notesCalls,1)
+ await page.locator('#minimize').click()
+ await page.locator('#now').click()
+ await bubble.waitFor()
+ assert.ok(await page.locator('#commentPane').isHidden())
+ await page.evaluate(()=>localStorage.setItem('dsh.music.foldNotes.v1','0'))
+ const beforeFold=notesCalls
+ await page.reload()
+ await checkEdition(2)
+ await page.locator('#now').click()
+ await page.locator('#stage[data-view=sleeve].folded').waitFor()
+ await page.locator('.verse.on').waitFor()
+ assert.equal(notesCalls,beforeFold)
+ await page.getByRole('button',{name:'展开评论'}).click()
+ await page.locator('#notes .comment').first().waitFor()
+ {
+   const vp = page.viewportSize();
+   const measure = () => page.evaluate(() => {
+     const b = [...document.querySelectorAll('#notes .comment')].map(n => n.getBoundingClientRect());
+     return {
+       cols: new Set(b.map(x => Math.round(x.left))).size,
+       gap: innerWidth - Math.max(...b.map(x => x.right)),
+       ovf: Math.max(...['html','#notes','.comment'].map(s=>{const e=document.querySelector(s);return e.scrollWidth-e.clientWidth})),
+     };
+   });
+   try {
+     for (const [w, h, cols] of [[3440, 1440, 3], [2560, 1440, 2], [1920, 1080, 2], [1440, 900, 1], [390, 844, 1]]) {
+       await page.setViewportSize({ width: w, height: h });
+       const m = await measure();
+       assert.equal(await page.locator('#notes .comment').count(),12)
+       assert(m.cols === cols, `${w}: 应${cols}栏`);
+       assert(m.gap >= 0 && m.gap <= 100, `${w}: 右缘空白过大`);
+       assert(m.ovf <= 1, `${w}: 横向溢出`);
+     }
+   } finally { await page.setViewportSize(vp); }
+   const more=page.locator('#notes .comment').nth(1).locator('.readMore')
+   await more.waitFor()
+   assert.ok(await page.locator('#notes .comment').first().locator('.readMore').isHidden())
+   await more.click()
+   assert.equal(await more.getAttribute('aria-expanded'),'true')
+   assert.ok(await more.evaluate(e=>e.previousElementSibling.scrollHeight<=e.previousElementSibling.clientHeight+1))
+   await more.click()
+   assert.equal(await more.getAttribute('aria-expanded'),'false')
+ }
+ assert.equal(notesCalls,beforeFold+1)
+ await page.click('#foldNotes')
+ await page.click('#foldNotes')
+ assert.equal(notesCalls,beforeFold+1)
+ await page.locator('#editionLabel').waitFor()
+ for(const [width,height] of [[320,620],[390,844],[800,460],[1160,760]]){
+   await page.setViewportSize({width,height})
+   for(const id of ['stillView','sleeveView','recordView']){
+     await page.click('#'+id)
+     const fits=await page.evaluate(()=>{
+       const a=document.querySelector('.cover').getBoundingClientRect()
+       const b=document.querySelector('.artModes').getBoundingClientRect()
+       const f=document.querySelector('footer').getBoundingClientRect()
+       return a.top>=0&&b.bottom<=f.top&&b.right<=innerWidth&&document.body.scrollWidth<=innerWidth
+     })
+     assert.ok(fits,'stage '+width+' '+id)
+   }
+ }
+ await setPlayback(false)
+ await page.locator('#minimize').click()
+ assert.equal(playCalls,0)
  await page.locator('#settings').click()
  await page.getByText('显示私选背景图和唱片',{exact:true}).click()
  await art.waitFor({state:'hidden'})
+ assert.equal(await page.locator('main>.editionArt:visible,.illustrated').count(),0)
+ assert.equal(await page.locator('section>#actions #playAll').count(),1)
  await page.getByText('显示私选背景图和唱片',{exact:true}).click()
  await art.waitFor({state:'visible'})
  await page.getByRole('button',{name:'深色',exact:true}).click()
@@ -151,6 +351,8 @@ try{
  await page.reload()
  await checkEdition(4)
  assert.equal(await art.count(),0)
+ assert.equal(await page.locator('main>.editionArt,.illustrated').count(),0)
+ assert.equal(await page.locator('section>#actions #playAll').count(),1)
  calendarDay='2026-12-27';todayEdition=498
  await page.waitForFunction(()=>document.querySelector('#episodeSwitch option[value="498"]')?.textContent.includes('今日'))
  await checkEdition(4)
@@ -158,7 +360,26 @@ try{
  await checkEdition(4)
  queueEdition=null
  await page.reload()
- await page.waitForFunction(()=>document.getElementById('title').innerText==='播放队列')
+ await checkEdition(3)
+ assert.ok(await page.locator('#queuePanel').isHidden())
+ await page.locator('section').evaluate(e=>e.scrollTop=130)
+ const oldTop=await page.locator('section').evaluate(e=>e.scrollTop)
+ await page.click('#queue')
+ await page.locator('.qTrack').first().waitFor()
+ await page.click('#queueClose')
+ assert.equal(await page.locator('section').evaluate(e=>e.scrollTop),oldTop)
+ missingInQueue=true
+ await page.click('#queue')
+ await page.locator('.qTrack').first().waitFor()
+ assert.ok(await page.locator('#locateQueue').isDisabled())
+ missingInQueue=false
+ await page.locator('#queueLayer').click({position:{x:8,y:80}})
+ assert.ok(await page.locator('#queuePanel').isHidden())
+ await page.click('#foldNotes')
+ await page.locator('#notes .comment').first().waitFor()
+ await page.click('#foldNotes')
+ assert.ok(await page.locator('#stage').isHidden())
+ await checkEdition(3)
  queueActive=false
  await page.reload()
  await checkEdition(3)
@@ -233,7 +454,8 @@ try{
  for(const [w,h] of [[1160,760],[390,760]]){
   await page.setViewportSize({width:w,height:h})
   assert(await page.evaluate(()=>document.body.scrollWidth===innerWidth))
-  assert(await page.evaluate(()=>document.querySelector('.song .addList').getBoundingClientRect().right<innerWidth))
+  await page.locator('.song .addList').first().waitFor()
+  assert(await page.locator('.song .addList').first().evaluate(el=>el.getBoundingClientRect().right<innerWidth))
   assert(await page.evaluate(()=>document.querySelector('#queue').getBoundingClientRect().right<=innerWidth))
   await page.screenshot({path:'.runtime/test-'+w+'.png'})
   await page.getByRole('button',{name:'私选',exact:true}).click()
@@ -243,16 +465,23 @@ try{
   await page.screenshot({path:'.runtime/curated-'+w+'.png'})
   await page.locator('#now').click()
   await page.locator('#verses .verse.on').waitFor({timeout:4500})
-  await page.locator('#notes .comment').waitFor({state:'attached'})
+  assert.ok(await page.locator('#commentPane').isHidden())
   await page.waitForFunction(()=>Math.abs(document.querySelector('.verse.on').getBoundingClientRect().top-document.getElementById('verses').getBoundingClientRect().top-document.getElementById('verses').clientHeight/2)<50)
   assert(await page.evaluate(()=>document.body.scrollWidth===innerWidth))
   await page.screenshot({path:'.runtime/stage-'+w+'.png'})
-  if(w===390)await page.click('#showNotes')
+  await page.click('#queue')
+  await page.locator('.qTrack[aria-current]').waitFor()
+  await page.click('#queue')
+  assert.ok(await page.locator('#stage').isVisible())
+  await page.getByRole('button',{name:'展开评论'}).click()
+  await page.locator('#notes .comment').first().waitFor()
+  assert.equal(await page.locator('#verses').isVisible(),w>1050)
   await page.selectOption('#sortNotes','latest')
   await page.locator('#notes').getByText('latest <a>文本</a>').waitFor()
   assert.equal(await page.locator('.comment a').count(),0)
   assert.equal(await page.locator('footer #comments').count(),0)
-  if(w===390)await page.click('#showText')
+  await page.getByRole('button',{name:'收起评论'}).click()
+  assert.ok(await page.locator('#verses').isVisible())
   await page.locator('.verse').nth(7).click()
   await page.waitForFunction(()=>document.querySelector('.verse.on')?.textContent==='路灯一盏一盏亮起')
   await page.keyboard.press('Escape')
@@ -262,6 +491,11 @@ try{
   await page.click('#minimize')
   await page.click('#forYou')
  }
+ await page.click('#queue')
+ await page.locator('.qTrack').nth(38).locator('.qPlay').click()
+ await page.waitForFunction(()=>document.querySelectorAll('.qTrack')[38].getAttribute('aria-current')==='true')
+ await page.click('#queueClose')
+ assert.notEqual(await page.locator('#title').innerText(),'播放队列')
  assert.deepEqual(errors,[])
  console.log('ui smoke passed: desktop, mobile, fixture screenshots. no playback or writes')
 }finally{
