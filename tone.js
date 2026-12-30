@@ -75,3 +75,38 @@ export function palette(accent, dark) {
     spot: hex(spot), pale: hex(pale), pop: hex(pop), soft: hex(soft), warm: hex(warm)
   };
 }
+
+// Vote by area in the visible part of the cover. Neighbouring hue bins share
+// votes, including across red at 0/360 degrees. Tiny vivid accents stay local.
+export function artworkColor(pixels,width,height){
+  const bins=Array.from({length:36},()=>({weight:0,rgb:[0,0,0]}))
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const i=4*(y*width+x)
+    const rgb=[pixels[i],pixels[i+1],pixels[i+2]]
+    const spread=Math.max(...rgb)-Math.min(...rgb)
+    if(pixels[i+3]<128||spread<12)continue
+    const [h,s,l]=toHsl(rgb)
+    if(l<6||l>94||s<10)continue
+    const visible=(.65+.7*(x+.5)/width)*(1.4-.9*(y+.5)/height)
+    const weight=visible*Math.min(1,spread/48)*pixels[i+3]/255
+    const bin=bins[Math.round(h/10)%36]
+    bin.weight+=weight
+    rgb.forEach((v,k)=>bin.rgb[k]+=v*weight)
+  }
+  let best=0,dominant=''
+  for(let i=0;i<bins.length;i++){
+    const sum=[0,0,0]
+    let score=0
+    for(let j=-3;j<=3;j++){
+      const bin=bins[(i+j+36)%36],factor=4-Math.abs(j)
+      score+=bin.weight*factor
+      bin.rgb.forEach((v,k)=>sum[k]+=v*factor)
+    }
+    if(score>best){
+      best=score
+      const [h,s]=toHsl(sum.map(v=>v/score))
+      dominant=hex(toRgb([h,clamp(s,32,66),50]))
+    }
+  }
+  return dominant
+}

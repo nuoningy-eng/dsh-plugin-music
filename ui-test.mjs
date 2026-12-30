@@ -7,7 +7,7 @@ import {mkdirSync} from 'node:fs'
 mkdirSync('.runtime',{recursive:true})
 const {chromium}=createRequire(import.meta.url)('playwright')
 const bridge=new Bridge()
-let mock=true
+let mock=true,coverImage
 let playmode='loop',position=24,fixtureKey='qqmusic:3'
 const hearts=new Set(['qqmusic:1','qqmusic:3','qqmusic:5','qqmusic:7'])
 let pending,commits=0,selection
@@ -22,7 +22,7 @@ const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
  }
  if(op==='play'){playCalls++;fixtureKey=keys[index];return {queued:keys.length}}
  if(op==='control'&&action==='seek')position=value
- if(op==='artRead'&&edition===499)return {image:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}
+ if(op==='artRead'&&edition===499)return {image:coverImage}
  if(op==='artRead'||op==='artStatus')return {}
  if(op==='voteEdition'){
    if(liked)votes.add(edition);else votes.delete(edition)
@@ -66,6 +66,14 @@ try{
  const errors=[]
  page.on('pageerror',e=>errors.push(e.name))
  const url='http://127.0.0.1:'+server.address().port+'/music/'
+ coverImage=await page.evaluate(()=>{
+   const c=document.createElement('canvas')
+   c.width=c.height=1
+   const ctx=c.getContext('2d')
+   ctx.fillStyle='#32887e'
+   ctx.fillRect(0,0,1,1)
+   return c.toDataURL().split(',')[1]
+ })
  await page.goto(url)
  await page.locator('.song').first().waitFor({timeout:40000})
  const counts=await page.locator('#lists > .nav').count()
@@ -97,6 +105,15 @@ try{
  const art=page.locator('main>.editionArt')
  await art.waitFor({state:'visible',timeout:5000})
  assert.equal(await art.evaluate(el=>el.width),1)
+ const colors=()=>page.evaluate(()=>{
+   const bg=selector=>getComputedStyle(document.querySelector(selector)).backgroundColor
+   const fg=selector=>getComputedStyle(document.querySelector(selector)).color
+   return [bg('#playAll'),bg('#toggle'),fg('#voteEdition'),fg('#modes .active')]
+ })
+ const teal=await colors()
+ assert.equal(new Set(teal).size,1)
+ const [r,g,b]=teal[0].match(/\d+/g).map(Number)
+ assert.ok(g>b&&b>r)
  assert.ok(await art.evaluate(el=>el.clientHeight>=document.querySelector('section').clientHeight&&el.getContext('2d').getImageData(0,0,1,1).data[3]>0))
  await page.locator('#settings').click()
  await page.getByText('显示私选背景图和唱片',{exact:true}).click()
@@ -105,12 +122,20 @@ try{
  await art.waitFor({state:'visible'})
  await page.getByRole('button',{name:'深色',exact:true}).click()
  await page.getByRole('button',{name:'海蓝',exact:true}).click()
+ const follow=page.getByLabel('主题色跟随私选封面')
+ assert.equal(await follow.isChecked(),false)
+ const manual=await colors()
+ assert.notEqual(manual[0],teal[0])
  await page.getByText('紧凑歌曲列表',{exact:true}).click()
  await page.reload()
  await checkEdition(2)
  assert.equal(await page.locator('html').evaluate(e=>e.style.colorScheme),'dark')
  assert.equal(await page.locator('html.dense').count(),1)
  await page.locator('#settings').click()
+ await art.waitFor({state:'visible'})
+ assert.deepEqual(await colors(),manual)
+ await follow.check()
+ assert.notEqual((await colors())[0],manual[0])
  await page.getByRole('button',{name:'恢复默认外观'}).click()
  await page.locator('#close').click()
  await page.locator('#voteEdition').click()

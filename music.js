@@ -1,4 +1,4 @@
-import {palette} from './tone.js'
+import {palette,artworkColor} from './tone.js'
 'use strict'
 const $=id=>document.getElementById(id),names={qqmusic:'QQ 音乐',netease:'网易云历史'},modes={personal:'私选',daily:'每日',focus:'专注',memory:'回听',new:'发现'}
 const node=(tag,text,cls='')=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;e.className=cls;return e}
@@ -40,7 +40,7 @@ function dialog(title,type){
 function close(){ $('dialog').close() }
 const appearanceKey='dsh.music.appearance.v1'
 const darkMode=matchMedia('(prefers-color-scheme: dark)')
-const defaults={mode:'auto',accent:'#087657',dense:false,art:true,follow:false}
+const defaults={mode:'auto',accent:'#087657',dense:false,art:true,follow:true}
 let autoColor='',artTimer
 const sceneColors={rain:'#537e99',road:'#bb6b36',dawn:'#c95e78',forest:'#168067',club:'#864db6',sea:'#0085aa',ink:'#596176',city:'#475fd1'}
 async function sleeve(edition,n){
@@ -64,15 +64,11 @@ async function sleeve(edition,n){
     img.setAttribute('aria-hidden','true')
     document.querySelector('main').prepend(img)
     const canvas=document.createElement('canvas')
-    canvas.width=canvas.height=8
+    const size=40
+    canvas.width=canvas.height=size
     const ctx=canvas.getContext('2d')
-    ctx.drawImage(img,0,0,8,8)
-    const bytes=ctx.getImageData(0,0,8,8).data
-    let best=0
-    for(let i=0;i<bytes.length;i+=4){
-      const rgb=Array.from(bytes.slice(i,i+3)),score=Math.max(...rgb)-Math.min(...rgb)
-      if(score>best){best=score;autoColor='#'+rgb.map(x=>x.toString(16).padStart(2,'0')).join('')}
-    }
+    ctx.drawImage(img,0,0,size,size)
+    autoColor=artworkColor(ctx.getImageData(0,0,size,size).data,size,size)||'#787878'
     repaint()
   }catch{} // A missing image must never prevent music browsing.
 }
@@ -80,7 +76,7 @@ let appearance={...defaults}
 try{
   const saved=JSON.parse(localStorage.getItem(appearanceKey))
   if(saved&&['auto','light','dark'].includes(saved.mode)&&/^#[0-9a-f]{6}$/i.test(saved.accent))
-    appearance={mode:saved.mode,accent:saved.accent,dense:saved.dense===true,art:saved.art!==false,follow:saved.follow===true}
+    appearance={mode:saved.mode,accent:saved.accent,dense:saved.dense===true,art:saved.art!==false,follow:saved.follow!==false}
 }catch{}
 function repaint(){
   const dark=appearance.mode==='dark'||(appearance.mode==='auto'&&darkMode.matches)
@@ -105,18 +101,18 @@ $('settings').onclick=run(async()=>{
   function update(delta){
     changeLook(delta)
     for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.mode===appearance.mode))
-    for(const b of colors.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.accent===appearance.accent))
-    custom.value=appearance.accent;dense.checked=appearance.dense;art.checked=appearance.art;follow.checked=appearance.follow
+    for(const b of colors.querySelectorAll('button'))b.setAttribute('aria-pressed',String(!(appearance.follow&&autoColor)&&b.dataset.accent===appearance.accent))
+    custom.value=appearance.follow&&autoColor||appearance.accent;dense.checked=appearance.dense;art.checked=appearance.art;follow.checked=appearance.follow
   }
   for(const [mode,name] of [['auto','跟随系统'],['light','浅色'],['dark','深色']]){
     const b=btn(name,()=>update({mode}));b.dataset.mode=mode;modes.append(b)
   }
   for(const [accent,name] of [['#087657','松绿'],['#235cad','海蓝'],['#8654b3','暮紫'],['#bc415f','玫瑰'],['#bd5a18','焦糖'],['#676767','石墨']]){
-    const b=btn('',()=>update({accent}),'swatch')
+    const b=btn('',()=>update({accent,follow:false}),'swatch')
     b.title=name;b.setAttribute('aria-label',name);b.style.backgroundColor=accent;b.dataset.accent=accent;colors.append(b)
   }
-  custom.oninput=()=>update({accent:custom.value});colors.append(custom)
-  d.append(modes,node('p','主题色'),colors)
+  custom.oninput=()=>update({accent:custom.value,follow:false});colors.append(custom)
+  d.append(modes,node('p','手动选色会关闭封面配色'),colors)
   for(const [input,prop,name] of [[follow,'follow','主题色跟随私选封面'],[dense,'dense','紧凑歌曲列表'],[art,'art','显示私选背景图和唱片']]){
     input.type='checkbox';input.onchange=()=>update({[prop]:input.checked})
     const label=node('label',null,'lookOption');label.append(input,document.createTextNode(name));d.append(label)
