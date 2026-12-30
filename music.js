@@ -410,7 +410,7 @@ function render(){
     if(!loading&&!state.lists.length)list.append(btn('连接账号',connection,'solid'))
   }
   rows.slice(0,limit).forEach((x,i)=>{
-    const item=node('div',null,'song'+(playing===x.key?' current':''));item.dataset.key=x.key
+    const item=node('div',null,'song');item.dataset.key=x.key
     if(x.source==='netease'){
       const meta=node('div',null,'meta')
       meta.append(node('strong',x.title),node('small',x.artist||'未知歌手'))
@@ -425,7 +425,8 @@ function render(){
     addList.setAttribute('aria-label',addList.title)
     const heart=btn('',()=>askHeart(x),'heart')
     const more=btn('•••',()=>edit(x));more.title='维护歌单和推荐偏好'
-    const number=btn(playing===x.key?'♫':String(i+1).padStart(2,'0'),()=>play(i),'num')
+    const number=btn(String(i+1).padStart(2,'0'),()=>play(i),'num')
+    number.setAttribute('aria-label','播放 '+x.title)
     const label=node('span',x.reason||x.album,'sub');label.title=label.textContent
     if(view==='home'&&mode==='personal'){
       item.classList.add('curated')
@@ -437,16 +438,31 @@ function render(){
   })
   $('more').hidden=rows.length<=limit
   paintHearts()
-  if(pendingKey)markPlaying(pendingKey)
+  if(pendingKey||playing)markPlaying(pendingKey||playing)
 }
 let playIntent=0,waitingTrack=null,stageWaiting=false
+function setTrackMarker(item,current){
+  const number=item.querySelector('.num')
+  if(current){
+    item.setAttribute('aria-current','true')
+    number.dataset.index=number.textContent
+    const bars=node('span',null,'trackMeter')
+    bars.setAttribute('aria-hidden','true')
+    bars.append(node('i'),node('i'),node('i'))
+    number.replaceChildren(bars)
+  }else{
+    item.removeAttribute('aria-current')
+    number.textContent=number.dataset.index
+    delete number.dataset.index
+  }
+}
 function markPlaying(key){
   if(queueVisible())markQueue(key)
-  for(const [i,item] of [...$('rows').querySelectorAll('.qqSong')].entries()){
+  for(const item of $('rows').querySelectorAll('.qqSong')){
     const current=item.dataset.key===key
     if(current===item.classList.contains('current'))continue
     item.classList.toggle('current',current)
-    item.querySelector('.num').textContent=current?'♫':String(i+1).padStart(2,'0')
+    setTrackMarker(item,current)
   }
 }
 function waitingStatus(t){
@@ -455,6 +471,7 @@ function waitingStatus(t){
   now.replaceChildren(node('strong',t.title),node('small',[t.artist,'正在准备播放…'].filter(Boolean).join(' · ')))
   $('pos').textContent='0:00';$('dur').textContent=fmt(t.duration||0)
   $('seek').value=0;$('seek').disabled=true;$('quality').textContent='无损优先'
+  document.body.dataset.playback='waiting'
   markPlaying(t.key)
 }
 async function play(i,open=false,fromQueue=false){
@@ -638,6 +655,7 @@ function player(p){
     markPlaying(next)
   }
   latest=p;latestAt=performance.now()
+  if(document.body.dataset.playback!==p.state)document.body.dataset.playback=p.state||'stopped'
   $('seek').disabled=false;$('now').disabled=!next;$('foldNotes').disabled=!next
   if(expanded()){
     if(next)paintStage(p)
@@ -721,10 +739,11 @@ function queueOpen(open){
 function markQueue(key){
   const list=$('queueList')
   const old=list.querySelector('[aria-current]')
-  if(old)old.removeAttribute('aria-current')
   const i=queue.findIndex(t=>t.key===key)
   const item=i<0?null:list.children[i]
-  if(item?.classList.contains('qTrack'))item.setAttribute('aria-current','true')
+  if(old===item)return
+  if(old)setTrackMarker(old,false)
+  if(item?.classList.contains('qTrack'))setTrackMarker(item,true)
   $('locateQueue').disabled=!item?.classList.contains('qTrack')
 }
 function locateQueue(){

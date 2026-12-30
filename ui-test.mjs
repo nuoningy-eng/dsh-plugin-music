@@ -108,6 +108,28 @@ try{
  assert.equal(await page.locator('#episodeSwitch option').count(),5)
  const checkEdition=async n=>page.waitForFunction(n=>document.querySelector('#episodeSwitch select')?.value===String(501-n)&&document.querySelector('#title').innerText==='私选示例 '+n,n)
  await checkEdition(2)
+ {
+  const selected=page.locator('#rows .song[aria-current=true]')
+  await selected.waitFor()
+  assert.equal(await selected.getAttribute('data-key'),fixtureKey)
+  const meter=selected.locator('.trackMeter')
+  assert.equal(await meter.locator('i:visible').count(),2)
+  assert.ok(await selected.evaluate(el=>getComputedStyle(el).backgroundImage.includes('linear-gradient')))
+  const rowHeight=await selected.evaluate(el=>el.offsetHeight)
+  simPlaying=true
+  fixtureKey='qqmusic:2'
+  await page.waitForFunction(()=>document.querySelector('#rows .current')?.dataset.key==='qqmusic:2')
+  assert.equal(await page.locator('#rows .song').nth(3).locator('.num').textContent(),'04')
+  assert.equal(await meter.locator('i:visible').count(),3)
+  assert.equal(await selected.evaluate(el=>el.offsetHeight),rowHeight)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  assert.equal(await meter.locator('i').first().evaluate(el=>getComputedStyle(el).animationName),'none')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  simPlaying=false
+  fixtureKey='qqmusic:3'
+  await page.waitForFunction(()=>document.querySelector('#rows .current')?.dataset.key==='qqmusic:3')
+  assert.equal(await selected.count(),1)
+ }
  const art=page.locator('.coverPrint')
  await art.waitFor({state:'visible',timeout:5000})
  assert.equal(await art.evaluate(el=>el.width),1)

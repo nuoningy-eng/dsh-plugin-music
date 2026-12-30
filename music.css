@@ -362,7 +362,7 @@ body{position:relative;--queue-width:clamp(392px,45vw,780px)}
 #queueList{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:8px 12px 20px}
 .qTrack{display:grid;grid-template-columns:minmax(0,1fr) 40px 34px 34px 34px;align-items:center;padding:0 6px 0 0;border-radius:10px;content-visibility:auto;contain-intrinsic-size:auto 60px}
 .qTrack:hover{background:var(--soft)}
-.qTrack[aria-current=true]{background:var(--pale)}
+
 .qTrack[aria-current=true] :is(strong,.num){color:var(--spot)}
 .qTrack button{padding:0;height:34px;min-width:0}
 .qTrack .qPlay{display:grid;align-items:center;grid-template-columns:40px minmax(0,1fr);height:60px;text-align:left;background:none}
@@ -432,4 +432,36 @@ body{position:relative;--queue-width:clamp(392px,45vw,780px)}
 }
 @media(max-width:420px){
  #playMode,.playControls>button:not(#toggle){width:31px}
+}
+
+/* The current song uses the same accent in the list and the queue. */
+#rows .song.current,#queueList .qTrack[aria-current=true]{
+ position:relative;
+ background:linear-gradient(95deg,color-mix(in srgb,var(--spot) 19%,transparent),
+   color-mix(in srgb,var(--spot) 9%,transparent) 44%,transparent 98%)
+}
+#rows .song.current:hover,#queueList .qTrack[aria-current=true]:hover{
+ background-color:color-mix(in srgb,var(--spot) 5%,transparent)
+}
+.song.current::before,.qTrack[aria-current=true]::before{
+ content:"";position:absolute;left:0;top:18%;bottom:18%;width:3px;border-radius:3px;
+ background:var(--spot);pointer-events:none
+}
+.song.current .meta:hover{background:transparent}
+.trackMeter{
+ display:flex;align-items:center;justify-content:center;gap:2px;height:18px;
+ color:var(--spot);padding-left:2px;pointer-events:none
+}
+.trackMeter i{height:9px;width:2.5px;background:currentColor;border-radius:3px}
+.trackMeter i:nth-child(2){height:16px}
+.trackMeter i:last-child{height:12px}
+body[data-playback=paused] .trackMeter{gap:3px}
+body[data-playback=paused] .trackMeter i{height:12px;width:3px;border-radius:1px}
+body[data-playback=paused] .trackMeter i:last-child{display:none}
+body[data-playback=waiting] .trackMeter i{width:3px;height:3px}
+@media(prefers-reduced-motion:no-preference){
+ body[data-playback=playing] .trackMeter i{animation:trackPulse .62s ease-in-out infinite alternate}
+ body[data-playback=playing] .trackMeter i:nth-child(2){animation-duration:.47s;animation-delay:-.28s}
+ body[data-playback=playing] .trackMeter i:last-child{animation-duration:.54s;animation-delay:-.45s}
+ @keyframes trackPulse{from{transform:scaleY(.38)}to{transform:scaleY(1)}}
 }
