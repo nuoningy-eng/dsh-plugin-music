@@ -44,7 +44,6 @@ const defaults={mode:'auto',accent:'#087657',dense:false,art:true,follow:false}
 let autoColor='',artTimer
 const sceneColors={rain:'#537e99',road:'#bb6b36',dawn:'#c95e78',forest:'#168067',club:'#864db6',sea:'#0085aa',ink:'#596176',city:'#475fd1'}
 async function sleeve(edition,n){
-  const disc=document.querySelector('.intro .disc')
   const key=edition.scene||Object.keys(sceneColors)[edition.created%8]
   autoColor=sceneColors[key]||appearance.accent
   repaint()
@@ -53,11 +52,17 @@ async function sleeve(edition,n){
     if(n!==serial)return
     if(art.pending){artTimer=setTimeout(()=>sleeve(edition,n),12000);return}
     if(!art.image)return
-    const img=new Image()
-    img.src='data:image/jpeg;base64,'+art.image
-    await img.decode()
-    if(n!==serial)return
-    disc.replaceChildren(img);disc.classList.add('sleeve')
+    // Decode local bytes without allowing inline image URLs in the page policy.
+    const bytesIn=Uint8Array.from(atob(art.image),c=>c.charCodeAt(0))
+    const bitmap=await createImageBitmap(new Blob([bytesIn]))
+    const img=node('canvas',null,'editionArt')
+    try{
+      if(n!==serial)return
+      img.width=bitmap.width;img.height=bitmap.height
+      img.getContext('2d').drawImage(bitmap,0,0)
+    }finally{bitmap.close()}
+    img.setAttribute('aria-hidden','true')
+    document.querySelector('main').prepend(img)
     const canvas=document.createElement('canvas')
     canvas.width=canvas.height=8
     const ctx=canvas.getContext('2d')
@@ -112,7 +117,7 @@ $('settings').onclick=run(async()=>{
   }
   custom.oninput=()=>update({accent:custom.value});colors.append(custom)
   d.append(modes,node('p','主题色'),colors)
-  for(const [input,prop,name] of [[follow,'follow','跟随私选封面和主题配色'],[dense,'dense','紧凑歌曲列表'],[art,'art','显示私选唱片装饰']]){
+  for(const [input,prop,name] of [[follow,'follow','主题色跟随私选封面'],[dense,'dense','紧凑歌曲列表'],[art,'art','显示私选背景图和唱片']]){
     input.type='checkbox';input.onchange=()=>update({[prop]:input.checked})
     const label=node('label',null,'lookOption');label.append(input,document.createTextNode(name));d.append(label)
   }
@@ -232,8 +237,7 @@ function navigation(){
 function start(title,desc,kind){
   for(const id of ['sync','playAll'])$(id).hidden=filter==='netease'
   clearTimeout(artTimer);autoColor='';repaint()
-  const disc=document.querySelector('.intro .disc')
-  disc.classList.remove('sleeve');disc.replaceChildren()
+  document.querySelector('main>.editionArt')?.remove()
   document.getElementById('episodeSwitch')?.remove()
   document.getElementById('voteEdition')?.remove()
   rows=[];clear($('rows'));$('playAll').disabled=true;$('more').hidden=true

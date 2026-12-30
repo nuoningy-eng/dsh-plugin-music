@@ -22,6 +22,7 @@ const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
  }
  if(op==='play'){playCalls++;fixtureKey=keys[index];return {queued:keys.length}}
  if(op==='control'&&action==='seek')position=value
+ if(op==='artRead'&&edition===499)return {image:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}
  if(op==='artRead'||op==='artStatus')return {}
  if(op==='voteEdition'){
    if(liked)votes.add(edition);else votes.delete(edition)
@@ -93,7 +94,15 @@ try{
  assert.equal(await page.locator('#episodeSwitch option').count(),5)
  const checkEdition=async n=>page.waitForFunction(n=>document.querySelector('#episodeSwitch select')?.value===String(501-n)&&document.querySelector('#title').innerText==='私选示例 '+n,n)
  await checkEdition(2)
+ const art=page.locator('main>.editionArt')
+ await art.waitFor({state:'visible',timeout:5000})
+ assert.equal(await art.evaluate(el=>el.width),1)
+ assert.ok(await art.evaluate(el=>el.clientHeight>=document.querySelector('section').clientHeight&&el.getContext('2d').getImageData(0,0,1,1).data[3]>0))
  await page.locator('#settings').click()
+ await page.getByText('显示私选背景图和唱片',{exact:true}).click()
+ await art.waitFor({state:'hidden'})
+ await page.getByText('显示私选背景图和唱片',{exact:true}).click()
+ await art.waitFor({state:'visible'})
  await page.getByRole('button',{name:'深色',exact:true}).click()
  await page.getByRole('button',{name:'海蓝',exact:true}).click()
  await page.getByText('紧凑歌曲列表',{exact:true}).click()
@@ -116,6 +125,7 @@ try{
  queueActive=true;queueEdition=497
  await page.reload()
  await checkEdition(4)
+ assert.equal(await art.count(),0)
  calendarDay='2026-12-27';todayEdition=498
  await page.waitForFunction(()=>document.querySelector('#episodeSwitch option[value="498"]')?.textContent.includes('今日'))
  await checkEdition(4)
