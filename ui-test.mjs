@@ -441,10 +441,43 @@ try{
  await page.getByText('确认取消喜欢',{exact:true}).click()
  await page.waitForFunction(()=>document.querySelectorAll('.heart.liked').length===4)
  assert.equal(commits,2)
- for(const m of ['one_loop','random','sequential','loop']){
-  await page.selectOption('#playMode',m)
-  await page.waitForFunction(v=>document.querySelector('#playMode').value===v,m)
+ {
+  const original = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.locator('#playMode').click();
+    const menu = page.locator('#modeMenu'), radios = menu.getByRole('menuitemradio');
+    assert.equal(await radios.count(), 4);
+    const checked = menu.locator('[role="menuitemradio"][aria-checked="true"]');
+    assert.equal(await checked.count(), 1);
+    const beforeMode=await checked.getAttribute('value')
+    assert.ok(await checked.evaluate(el => el === document.activeElement));
+    const [icon, box] = await Promise.all([page.locator('#playMode').boundingBox(), menu.boundingBox()]);
+    assert.ok(icon && box && box.y + box.height <= icon.y);
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 320 && box.y + box.height <= 640);
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await checked.evaluate(el => el !== document.activeElement));
+    await page.keyboard.press('Escape');
+    assert.ok(await menu.isHidden() && await page.locator('#playMode').evaluate(el => el === document.activeElement));
+    assert.equal(await checked.getAttribute('value'),beforeMode)
+  } finally { if (original) await page.setViewportSize(original); }
  }
+ for(const m of ['one_loop','random','sequential','loop']){
+  await page.click('#playMode')
+  const menu=page.locator('#modeMenu')
+  if(m==='one_loop'){
+   await page.keyboard.press('End')
+   await page.keyboard.press('Enter')
+  }else await menu.locator('button[value="'+m+'"]').click()
+  await menu.waitFor({state:'hidden'})
+  await page.waitForFunction(v=>document.querySelector('#playMode').value===v&&!document.querySelector('#playMode').hasAttribute('aria-busy'),m)
+  assert.equal(playmode,m)
+  assert.ok(await page.locator('#playMode:focus').count())
+  assert.equal(await menu.locator('[aria-checked=true]').getAttribute('value'),m)
+ }
+ await page.click('#playMode')
+ await page.locator('footer .time span').first().click()
+ assert.ok(await page.locator('#modeMenu').isHidden())
  assert.equal(await page.locator('footer button').filter({hasText:'评论'}).count(),0)
  await page.selectOption('#platform','netease')
  await page.locator('.song .net').waitFor()

@@ -643,11 +643,11 @@ function player(p){
     if(next)paintStage(p)
     else {spinState(null);if(p.state==='stopped'&&!pendingKey)collapse()}
   }
-  if(document.activeElement!==$('playMode'))$('playMode').value=p.mode||'loop'
+  if(!modeButton.hasAttribute('aria-busy'))paintMode(p.mode)
   if(playing!==next){playing=next;markPlaying(next)}
   const info=$('now')
   clear(info);info.append(node('strong',p.title||'还未播放'),node('small',p.artist?[p.artist,names[p.source],p.codec?.toUpperCase()].filter(Boolean).join(' · '):'选择一首歌开始'))
-  $('toggle').textContent=p.state==='playing'?'Ⅱ':'▶'
+  $('toggle').classList.toggle('playing',p.state==='playing')
   $('seek').max=p.duration||1
   if(document.activeElement!==$('seek'))$('seek').value=p.position
   if(document.activeElement!==$('volume'))$('volume').value=p.volume
@@ -782,9 +782,60 @@ for(const [id,action] of [['prev','previous'],['next','next'],['toggle','toggle'
   }if(pendingKey&&action!=='toggle'){++playIntent;pendingKey='';waitingTrack=null}
   await rpc('control',{action});await poll()})
 for(const action of ['seek','volume'])$(action).onchange=run(async e=>{await rpc('control',{action,value:Number(e.target.value)});e.target.blur()})
-$('playMode').onchange=run(async e=>{
-  const value=e.target.value;e.target.blur()
-  player(await rpc('control',{action:'mode',value}))
+const modeButton=$('playMode'),modeMenu=$('modeMenu'),modePicker=$('modePicker')
+const modeOptions=Array.from(modeMenu.children)
+
+function paintMode(value){
+  const selected=modeOptions.find(item=>item.value===value)||modeOptions[0]
+  if(modeButton.value===selected.value)return
+  modeButton.value=selected.value
+  modeButton.title='播放模式 · '+selected.textContent
+  modeButton.setAttribute('aria-label',modeButton.title)
+  modeButton.replaceChildren(selected.firstElementChild.cloneNode(true))
+  for(const item of modeOptions)item.setAttribute('aria-checked',String(item===selected))
+}
+function showModes(open){
+  if(open&&modeButton.hasAttribute('aria-busy'))return
+  modeMenu.hidden=!open
+  modeButton.setAttribute('aria-expanded',String(open))
+  if(open)modeMenu.querySelector('[aria-checked=true]').focus({preventScroll:true})
+}
+paintMode('loop')
+modeButton.onclick=()=>showModes(modeMenu.hidden)
+modePicker.addEventListener('keydown',e=>{
+  if(modeMenu.hidden){
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();showModes(true)}
+    return
+  }
+  const i=modeOptions.indexOf(e.target),n=modeOptions.length
+  if(e.key==='Escape'||e.key==='Tab'){
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation()}
+    showModes(false);modeButton.focus({preventScroll:true})
+  }else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+    e.preventDefault()
+    const index=e.key==='Home'?0:e.key==='End'?n-1:(i+n+(e.key==='ArrowDown'?1:-1))%n
+    modeOptions[index].focus()
+  }
+})
+modePicker.addEventListener('focusout',e=>{
+  if(e.relatedTarget&&!modePicker.contains(e.relatedTarget))showModes(false)
+})
+document.addEventListener('pointerdown',e=>{
+  if(!modeMenu.hidden&&!modePicker.contains(e.target))showModes(false)
+})
+for(const item of modeOptions)item.onclick=run(async()=>{
+  showModes(false)
+  modeButton.focus({preventScroll:true})
+  if(modeButton.hasAttribute('aria-busy')||modeButton.value===item.value)return
+  const previous=modeButton.value
+  modeButton.setAttribute('aria-busy','true')
+  paintMode(item.value)
+  try{
+    const result=await rpc('control',{action:'mode',value:item.value})
+    paintMode(result.mode)
+    player(result)
+  }catch(err){paintMode(previous);throw err}
+  finally{modeButton.removeAttribute('aria-busy')}
   if(queueVisible())await loadQueue()
 })
 async function openPortrait(edition){

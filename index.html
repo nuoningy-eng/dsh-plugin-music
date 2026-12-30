@@ -66,7 +66,20 @@
 </div>
 <footer>
  <button id="now" title="展开或收起播放页" disabled><strong>还未播放</strong><small>选择一首歌开始</small></button>
- <div class="transport"><div><select id="playMode" aria-label="播放模式" title="播放模式"><option value="loop">列表循环</option><option value="sequential">顺序播放</option><option value="random">随机播放</option><option value="one_loop">单曲循环</option></select><button id="prev" aria-label="上一首">❙◀</button><button id="toggle" aria-label="播放或暂停">▶</button><button id="next" aria-label="下一首">▶❙</button></div>
+ <div class="transport"><div class="playControls">
+  <div id="modePicker">
+   <button id="playMode" aria-label="播放模式" aria-haspopup="menu" aria-expanded="false" aria-controls="modeMenu"></button>
+   <div id="modeMenu" role="menu" aria-label="播放模式" hidden>
+    <button role="menuitemradio" tabindex="-1" value="loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 2 4 4-4 4M18 6H7a4 4 0 0 0-4 4v2m7 10-4-4 4-4M6 18h11a4 4 0 0 0 4-4v-2"/></svg>列表循环</button>
+    <button role="menuitemradio" tabindex="-1" value="sequential"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h17M3 12h11M3 18h9m5-4 5 3-5 3z"/></svg>顺序播放</button>
+    <button role="menuitemradio" tabindex="-1" value="random"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3.5-1.4 5-3.4M14 9.4C15.5 7.4 17 6 19 6h2m-3-3 3 3-3 3"/></svg>随机播放</button>
+    <button role="menuitemradio" tabindex="-1" value="one_loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 1.5 3 3-3 3M18 4.5H7A4 4 0 0 0 3 8.5v4m6 10-3-3 3-3M6 19.5h11a4 4 0 0 0 4-4v-4M10.5 10 13 8.5v7"/></svg>单曲循环</button>
+   </div>
+  </div>
+  <button id="prev" aria-label="上一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.5v14H5zM19 5v14L8 12z"/></svg></button>
+  <button id="toggle" aria-label="播放或暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="playGlyph" d="M6.5 4 20 12 6.5 20z"/><path class="pauseGlyph" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
+  <button id="next" aria-label="下一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5h-2.5v14H19zM5 5v14l11-7z"/></svg></button>
+ </div>
  <div class="time"><span id="pos">0:00</span><input type="range" id="seek" aria-label="播放进度" min="0" max="1" value="0"><span id="dur">0:00</span></div></div>
  <div class="footerEnd"><div id="audio"><small id="quality">无损优先</small><label>音量 <input type="range" id="volume" aria-label="播放音量" min="0" max="100" value="70"></label></div>
  <div class="sideActions">

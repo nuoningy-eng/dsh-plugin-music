@@ -13,11 +13,10 @@ dialog{border:1px solid var(--line);background:var(--pop);color:var(--ink);borde
 body{grid-template-columns:minmax(0,1fr)}main,header,footer,section,aside,.transport{min-width:0}@media(max-width:680px){aside .nav{flex-shrink:0}#lists{flex-shrink:0}.transport{max-width:55%}}
 
 .heart.liked,.heart.liked:hover{color:#e04e68}
-#playMode{font:inherit;font-size:12px;padding:5px 3px;max-width:84px;background:var(--soft);color:var(--ink);border-radius:8px}
 .transport>div:first-child,.tabs{display:flex;align-items:center;justify-content:center;gap:4px}
 .transport button{padding:6px 8px;white-space:nowrap}
 .tabs{justify-content:flex-start;margin:12px 0}
-@media(max-width:760px){.transport button{padding:5px 3px}.transport>div:first-child{gap:1px}#playMode{font-size:11px;padding:3px 0}#actions{flex-wrap:wrap}#toolbar{flex-wrap:wrap}}
+@media(max-width:760px){.transport button{padding:5px 3px}.transport>div:first-child{gap:1px}#actions{flex-wrap:wrap}#toolbar{flex-wrap:wrap}}
 @media(max-width:420px){#now{width:31%}.transport{max-width:68%}#modes button{padding:6px}}
 
 .profileLink{background:transparent;color:var(--spot);font-size:12px;padding:1px 4px 1px 8px;text-decoration:underline;text-underline-offset:3px}
@@ -394,8 +393,43 @@ body{position:relative;--queue-width:clamp(392px,45vw,780px)}
 @media(max-width:380px){
  footer{padding-inline:6px;gap:2px}
  #now{width:22vw}
- #playMode{max-width:65px}
  .time{gap:2px;font-size:10px}
  .qTrack{grid-template-columns:minmax(0,1fr) 30px 30px 30px}
  .qTrack .len{display:none}
+}
+
+/* Playback controls and the anchored mode menu. */
+.playControls>button,#playMode{
+ display:grid;place-items:center;padding:0;width:36px;height:36px;border-radius:50%;color:var(--ink)
+}
+.playControls>button svg{width:21px;height:21px;fill:currentColor}
+#toggle:not(.playing) .pauseGlyph,#toggle.playing .playGlyph{display:none}
+#modePicker{position:relative}
+#playMode{color:var(--dim)}
+#modePicker svg{
+ width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round
+}
+#playMode:hover,#playMode[aria-expanded=true]{color:var(--spot);background:color-mix(in srgb,var(--spot) 10%,transparent)}
+#modeMenu{
+ position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);z-index:8;
+ display:grid;gap:2px;width:170px;padding:6px;max-height:calc(100dvh - 100px);overflow:auto;
+ border-radius:17px;border:1px solid color-mix(in srgb,var(--ink) 9%,transparent);
+ background:var(--pop);box-shadow:0 12px 40px #0002,0 2px 8px #0001
+}
+#modeMenu button{
+ display:grid;grid-template-columns:20px 1fr 14px;align-items:center;text-align:left;gap:12px;
+ font-size:14px;color:var(--ink);padding:0 12px;height:42px;border-radius:11px
+}
+#modeMenu button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+#modeMenu [aria-checked=true]{color:var(--spot);background:color-mix(in srgb,var(--spot) 11%,transparent)}
+#modeMenu [aria-checked=true]::after{
+ content:"";width:10px;height:5px;transform:translateY(-2px) rotate(-45deg);
+ border-left:2px solid;border-bottom:2px solid
+}
+#modePicker button:focus-visible{outline:2px solid var(--spot);outline-offset:-2px}
+@media(min-width:421px){
+ .playControls::after{content:"";width:36px}
+}
+@media(max-width:420px){
+ #playMode,.playControls>button:not(#toggle){width:31px}
 }
