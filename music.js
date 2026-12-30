@@ -227,7 +227,7 @@ function signout(s){
     ok.disabled=true
     try{
       await rpc('logout',{source:s,confirm:s})
-      close();rows=[];queue=[];current='';state.lists=[];clear($('rows'));clear($('lists'))
+      close();rows=[];queue=[];queueSource=null;current='';state.lists=[];clear($('rows'));clear($('lists'))
       $('q').value='';clearTimeout(tick);error('本机已退出，正在重新连接播放器')
       setTimeout(()=>location.reload(),2100)
     }catch(e){ok.disabled=false;throw e}
@@ -402,14 +402,17 @@ async function search(op){
   const result=await rpc(op,{q,source:filter})
   if(n===serial)show(result)
 }
-function render(){
-  const list=$('rows');clear(list)
+function render(append=false){
+  const list=$('rows')
+  if(!append)clear(list)
   if(!rows.length){
     const loading=Object.values(state.providers).some(x=>x.progress)
     list.append(node('p',loading?'正在同步曲库，完成后将自动显示。':!state.lists.length?'连接音乐账号后，这里会显示你的推荐。':'没有匹配的歌曲。','empty'))
     if(!loading&&!state.lists.length)list.append(btn('连接账号',connection,'solid'))
   }
-  rows.slice(0,limit).forEach((x,i)=>{
+  const startAt=append?list.childElementCount:0
+  rows.slice(startAt,limit).forEach((x,offset)=>{
+    const i=startAt+offset
     const item=node('div',null,'song');item.dataset.key=x.key
     if(x.source==='netease'){
       const meta=node('div',null,'meta')
@@ -417,7 +420,11 @@ function render(){
       item.append(node('span',String(i+1),'num'),meta,node('span',x.album,'sub'),node('span','历史','src net'),node('small',fmt(x.duration),'len'))
       list.append(item);return
     }
-    const meta=btn('',()=>!pendingKey&&playing===x.key?expand():play(i,true),'meta')
+    const pick=e=>{if(e.detail<=1)return play(i)}
+    const meta=btn('',pick,'meta')
+    item.ondblclick=run(e=>{
+      if(!e.target.closest('button'))return play(i)
+    })
     meta.append(node('strong',x.title),node('small',x.artist||'未知歌手'))
     item.classList.add('qqSong')
     const addList=btn('＋ 歌单',()=>choosePlaylist(x),'addList')
@@ -425,7 +432,7 @@ function render(){
     addList.setAttribute('aria-label',addList.title)
     const heart=btn('',()=>askHeart(x),'heart')
     const more=btn('•••',()=>edit(x));more.title='维护歌单和推荐偏好'
-    const number=btn(String(i+1).padStart(2,'0'),()=>play(i),'num')
+    const number=btn(String(i+1).padStart(2,'0'),pick,'num')
     number.setAttribute('aria-label','播放 '+x.title)
     const label=node('span',x.reason||x.album,'sub');label.title=label.textContent
     if(view==='home'&&mode==='personal'){
@@ -474,20 +481,52 @@ function waitingStatus(t){
   document.body.dataset.playback='waiting'
   markPlaying(t.key)
 }
-async function play(i,open=false,fromQueue=false){
+// Two playlists can contain the same recording, even in the same order.
+// Only the list that started the queue follows it. Ad hoc results are scoped
+// to the actual result set, not just the name of the search or radio mode.
+let queueSource=null,followOnReturn=false
+function listSource(){
+  if(view==='list')return 'list:'+current
+  if(view==='home'&&mode==='personal')return 'edition:'+activeEdition
+  return rows
+}
+function revealTrack(container,row){
+  if(!row||!container.clientHeight)return
+  const bounds=container.getBoundingClientRect(),rect=row.getBoundingClientRect()
+  const delta=rect.top-bounds.top-container.clientTop
+  if(delta>=-1&&delta+rect.height<=container.clientHeight+1)return
+  const top=container.scrollTop+delta-Math.max(0,(container.clientHeight-rect.height)/2)
+  container.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+}
+function followTrack(){
+  followOnReturn=false
+  if(!playing||pendingKey)return
+  if(queueVisible())revealTrack($('queueList'),$('queueList').querySelector('[aria-current]'))
+  if(queueSource!==listSource()||filter!=='qqmusic')return
+  if(expanded()){followOnReturn=true;return}
+  const index=rows.findIndex(x=>x.key===playing)
+  if(index<0)return
+  if(index>=limit){
+    limit=Math.min(rows.length,index+30)
+    render(true)
+  }
+  revealTrack($('rows').closest('section'),$('rows').children[index])
+}
+async function play(i,fromQueue=false){
   if(!fromQueue&&filter!=='qqmusic')return
   const set=fromQueue?queue:rows.slice(0,3000),t=set[i]
   if(!t)throw Error('请缩小播放列表')
-  if(pendingKey===t.key){if(open)expand(t);return}
+  if(pendingKey===t.key)return
+  const source=fromQueue?queueSource:listSource()
   const intent=++playIntent
   pendingKey=t.key;pendingAt=performance.now();waitingTrack=t
-  if(open)expand(t)
   waitingStatus(t)
   try{
     const edition=fromQueue?state.queueEdition:view==='home'&&mode==='personal'?activeEdition:null
     await rpc('play',{keys:set.map(x=>x.key),index:i,edition})
-    if(intent===playIntent){state.queueActive=true;state.queueEdition=edition}
     if(intent!==playIntent)return
+    state.queueActive=true;state.queueEdition=edition
+    queueSource=source
     queue=set
     await poll()
   }catch(e){
@@ -662,7 +701,11 @@ function player(p){
     else {spinState(null);if(p.state==='stopped'&&!pendingKey)collapse()}
   }
   if(!modeButton.hasAttribute('aria-busy'))paintMode(p.mode)
-  if(playing!==next){playing=next;markPlaying(next)}
+  if(playing!==next){
+    playing=next
+    markPlaying(next)
+    followTrack()
+  }
   const info=$('now')
   clear(info);info.append(node('strong',p.title||'还未播放'),node('small',p.artist?[p.artist,names[p.source],p.codec?.toUpperCase()].filter(Boolean).join(' · '):'选择一首歌开始'))
   $('toggle').classList.toggle('playing',p.state==='playing')
@@ -673,6 +716,11 @@ function player(p){
   $('quality').textContent=p.codec?[p.codec.toUpperCase(),p.hz?p.hz/1000+' kHz':'',p.kbps?p.kbps+' kbps':''].filter(Boolean).join(' · '):'无损优先'
 }
 function display(p){
+  // The player reports the edition even after a page reload.
+  if(!pendingKey){
+    if(p.queueActive&&p.queueEdition)queueSource='edition:'+p.queueEdition
+    else if(typeof queueSource==='string'&&queueSource.startsWith('edition:')&&p.queueActive)queueSource=null
+  }
   player(p.player)
   const values=Object.entries(p.providers)
   $('status').textContent=values.map(([k,v])=>v.progress?names[k]+' '+v.progress:v.error||'').filter(Boolean).join('　')||
@@ -717,7 +765,7 @@ async function poll(){
 }
 $('search').onsubmit=run(e=>{e.preventDefault();return search('local')})
 $('brand').onclick=$('forYou').onclick=run(()=>mix())
-$('more').onclick=()=>{limit+=100;render()}
+$('more').onclick=()=>{limit+=100;render(true)}
 $('accounts').onclick=connection;$('sync').onclick=run(async()=>{await rpc('sync',{source:filter});await poll()})
 $('close').onclick=close;$('playAll').onclick=run(()=>play(0))
 $('shuffle').onclick=run(()=>mix(mode,Date.now()))
@@ -754,7 +802,7 @@ function queueRow(t,i){
   const row=node('div',null,'qTrack')
   const pick=btn('',async()=>{
     if((pendingKey||playing)===t.key){queueOpen(false);return}
-    await play(i,false,true)
+    await play(i,true)
   },'qPlay')
   const meta=node('span')
   meta.append(node('strong',t.title),node('small',t.artist||'未知歌手'))
@@ -960,6 +1008,7 @@ function collapse(){
   stageKey='';stageWaiting=false;lines=[];clear($('verses'));clear($('notes'))
   $('art').removeAttribute('src')
   $('now').focus({preventScroll:true})
+  if(followOnReturn)followTrack()
 }
 function notesIfVisible(){
   if(expanded()&&stageKey&&!stageWaiting&&!$('notes').hasChildNodes()&&$('commentPane').getClientRects().length)

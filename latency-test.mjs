@@ -51,8 +51,8 @@ try{
     const now=performance.now()
     document.querySelectorAll('.song .meta')[1].click()
     const click=performance.now()-now
-    const instant=!document.getElementById('stage').hidden&&document.getElementById('stageTitle').textContent==='样本 1'
-    while(document.getElementById('stage').hidden)await new Promise(requestAnimationFrame)
+    const instant=document.getElementById('stage').hidden&&document.querySelector('#now strong').textContent==='样本 1'
+    document.getElementById('now').click()
     await new Promise(requestAnimationFrame)
     return {frame:Math.round(performance.now()-now),click:Math.round(click),instant}
   })
@@ -64,8 +64,9 @@ try{
     assert(elapsed.instant&&elapsed.click<120&&elapsed.frame<500&&detected<600)
     await page.click('#minimize')
     await page.locator('.song .meta').nth(2).click()
-    await page.click('#minimize')
     await page.locator('.song .meta').nth(3).click()
+    assert(await page.locator('#stage').isHidden())
+    await page.click('#now')
     await page.locator('.verse').first().waitFor()
     assert.equal(await page.locator('#stageTitle').textContent(),'样本 3')
     await page.click('#minimize')

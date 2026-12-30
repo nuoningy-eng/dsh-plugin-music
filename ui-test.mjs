@@ -8,7 +8,7 @@ mkdirSync('.runtime',{recursive:true})
 const {chromium}=createRequire(import.meta.url)('playwright')
 const bridge=new Bridge()
 let mock=true,coverImage,simPlaying=false,notesCalls=0,missingInQueue=false
-let playmode='loop',position=24,fixtureKey='qqmusic:3'
+let longLists=false,playmode='loop',position=24,fixtureKey='qqmusic:3'
 const hearts=new Set(['qqmusic:1','qqmusic:3','qqmusic:5','qqmusic:7'])
 let pending,commits=0,selection
 const votes=new Set()
@@ -21,7 +21,13 @@ const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
    return {total:90,labeled:60,both:15,excluded:1,events:{finish:3,skip:1,positive:2},axes:{style:[group('独立与摇滚',24),group('民谣与唱作',22),group('华语流行',14)],language:[group('器乐',20)],sound:[group('木吉他',9)],theme:[],mood:[],version:[],year:[]}}
  }
  if(op==='queue')return Array.from({length:88},(_,i)=>({key:i===46&&!missingInQueue?fixtureKey:'qqmusic:'+(100+i),title:'模拟歌曲 '+(i+1),artist:'示例歌手',source:'qqmusic',duration:190}))
- if(op==='play'){playCalls++;fixtureKey=keys[index];return {queued:keys.length}}
+ if(op==='play'){
+   playCalls++;fixtureKey=keys[index];queueEdition=edition;queueActive=true
+   return {queued:keys.length}
+ }
+ if(op==='list'&&longLists)return Array.from({length:100},(_,i)=>({
+   key:'qqmusic:'+i,title:'模拟曲目 '+i,artist:'示例',source:'qqmusic',duration:120
+ }))
  if(op==='control'&&action==='seek')position=value
  if(op==='artRead'&&edition===499)return {image:coverImage}
  if(op==='artRead'||op==='artStatus')return {}
@@ -541,7 +547,12 @@ try{
   await page.waitForFunction(()=>document.querySelector('.verse.on')?.textContent==='路灯一盏一盏亮起')
   await page.keyboard.press('Escape')
   assert(await page.locator('#stage').isHidden())
-  await page.locator('.song .meta').first().click()
+  const before=playCalls
+  await page.locator('.song .meta').first().dblclick()
+  await page.waitForFunction(()=>document.querySelector('.song.current')?.dataset.key==='qqmusic:0')
+  assert.equal(playCalls,before+1)
+  assert.ok(await page.locator('#stage').isHidden())
+  await page.click('#now')
   await page.locator('#stage').waitFor()
   await page.click('#minimize')
   await page.click('#forYou')
@@ -551,6 +562,77 @@ try{
  await page.waitForFunction(()=>document.querySelectorAll('.qTrack')[38].getAttribute('aria-current')==='true')
  await page.click('#queueClose')
  assert.notEqual(await page.locator('#title').innerText(),'播放队列')
+ // An automatic transition belongs to the playing list, even for identical recordings.
+ await page.setViewportSize({width:1160,height:690})
+ longLists=true
+ const scroller=page.locator('section')
+ const openList=async name=>{
+   await page.locator('#lists .nav').filter({hasText:name}).first().click()
+   await page.waitForFunction(name=>document.querySelector('#title').textContent===name&&document.querySelectorAll('#rows .song').length===70,name)
+ }
+ const transition=async i=>{
+   fixtureKey='qqmusic:'+i
+   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+   await page.waitForFunction(key=>document.querySelector('#rows .song.current')?.dataset.key===key,fixtureKey)
+ }
+ const fullyVisible=()=>page.waitForFunction(()=>{
+   const row=document.querySelector('#rows .song.current')
+   if(!row)return false
+   const a=row.closest('section').getBoundingClientRect(),b=row.getBoundingClientRect()
+   return b.top>=a.top&&b.bottom<=a.bottom
+ })
+ // Two different editions also share every track in this fixture.
+ await page.emulateMedia({reducedMotion:'reduce'})
+ await page.setViewportSize({width:390,height:650})
+ await page.selectOption('#episodeSwitch select','499')
+ await checkEdition(2)
+ await page.locator('#rows .song .meta').first().dblclick()
+ await page.waitForFunction(()=>document.querySelector('#now strong').textContent==='岛屿的黄昏'&&document.querySelector('#rows .song.current')?.dataset.key==='qqmusic:0')
+ await transition(7)
+ await fullyVisible()
+ await page.selectOption('#episodeSwitch select','498')
+ await checkEdition(3)
+ await scroller.evaluate(el=>{el.scrollTop=0})
+ await transition(6)
+ assert.equal(await scroller.evaluate(el=>el.scrollTop),0)
+ assert.equal(await page.locator('#episodeSwitch select').inputValue(),'498')
+ await page.setViewportSize({width:1160,height:690})
+ await page.emulateMedia({reducedMotion:'no-preference'})
+ await openList('自驾出行')
+ const play0=playCalls
+ await page.locator('#rows .song[data-key="qqmusic:1"] .meta').dblclick()
+ await page.waitForFunction(()=>document.querySelector('#now strong').textContent==='岛屿的黄昏')
+ assert.equal(playCalls,play0+1)
+ assert.ok(await page.locator('#stage').isHidden())
+ fixtureKey='qqmusic:84'
+ await page.waitForFunction(()=>document.querySelector('#rows .song.current[data-key="qqmusic:84"]'))
+ await fullyVisible()
+ assert.equal(await page.locator('#rows .song').count(),100)
+ await page.emulateMedia({reducedMotion:'reduce'})
+ const top=()=>scroller.evaluate(el=>el.scrollTop)
+ await scroller.evaluate(el=>{el.scrollTop+=el.querySelector('.current').getBoundingClientRect().top-el.getBoundingClientRect().top-100})
+ const stableTop=await top()
+ await transition(85)
+ await fullyVisible()
+ assert.equal(await top(),stableTop)
+ await openList('2025')
+ await scroller.evaluate(el=>{el.scrollTop=300})
+ await page.click('#queue')
+ await page.locator('#queueList [aria-current=true]').waitFor()
+ await transition(0)
+ await page.click('#queueClose')
+ assert.equal(await top(),300)
+ assert.equal(await page.locator('#title').textContent(),'2025')
+ assert.equal(await page.locator('#rows .song').count(),70)
+ await openList('自驾出行')
+ await transition(65)
+ await fullyVisible()
+ await page.click('#now')
+ await page.locator('#stage').waitFor()
+ await transition(1)
+ await page.click('#minimize')
+ await fullyVisible()
+ assert.equal(playCalls,play0+1)
  assert.deepEqual(errors,[])
  console.log('ui smoke passed: desktop, mobile, fixture screenshots. no playback or writes')
 }finally{
