@@ -12,24 +12,24 @@ def test_schedule_account_boundary(monkeypatch):
     assert weekly.run(c,{},"weeklyBind")["bound"]
     for t in info['items'].values():t['reference']='sample'
     c.store.put('week-pool:'+o,info)
-    assert len(weekly.run(c,{},"weeklyPrepare")["items"])==100
+    assert len(weekly.run(c,{},"weeklyPrepare")["items"])==160
     payload=json.dumps(dict(week=info["week"],episodes=picks()))
-    assert weekly.run(c,{},"weeklyPublish",payload)["unique"]==60
+    assert weekly.run(c,{},"weeklyPublish",payload)["unique"]==150
     assert weekly.run(c,{},"weeklyPrepare")["published"]
     assert len(editions(c,o))==5
 
 def make():
     c=Catalog(':memory:');r=Fake('qqmusic',[]);c.attach(r)
-    rows={str(i):dict(track(i),bucket='heart' if i%2 else 'fresh') for i in range(100)}
+    rows={str(i):dict(track(i,artist='Artist'+str(i%24)),bucket='heart' if i%2 else 'fresh') for i in range(160)}
     hearts=[t for t in rows.values() if t['bucket']=='heart']
     c.merge('qqmusic',dict(lists=[playlist('qqmusic',hearts,'likes','likes')],time=1,tracks={t['key']:t for t in hearts}))
     c.persist('qqmusic')
-    return c,r.owner,dict(items=rows,week='2027-01-01')
+    return c,r.owner,dict(items=rows,format=2,week='2027-01-01')
 
-def picks(n=12):
-    return [dict(title='测试'+str(i),summary='测试',insight='测试',picks=[[20*i+j,'理由'] for j in range(n)]) for i in range(5)]
+def picks(n=30):
+    return [dict(title='测试'+str(i),summary='测试',insight='测试',picks=[[32*i+j,'理由'] for j in range(n)]) for i in range(5)]
 
-@pytest.mark.parametrize('n',[10,12,20])
+@pytest.mark.parametrize('n',[28,30,32])
 def test_weekly_batch(n):
     c,o,info=make()
     weekly.publish(c,o,{},info,picks(n))
@@ -39,7 +39,7 @@ def test_weekly_batch(n):
     with pytest.raises(ValueError):weekly.publish(c,o,{},info,picks(n))
     assert len(editions(c,o))==5
 
-@pytest.mark.parametrize('n',[9,21])
+@pytest.mark.parametrize('n',[10,20,27,33])
 def test_invalid(n):
     c,o,info=make()
     with pytest.raises(ValueError):weekly.publish(c,o,{},info,picks(n))
@@ -65,3 +65,29 @@ def test_add_to_playlist(name):
     assert c.commit(p['token'],[0])['done']==1
     with pytest.raises(ValueError):c.add_to_playlist(['qqmusic:2'],'netease:10')
     with pytest.raises(ValueError):c.add_to_playlist(['netease:2'],'qqmusic:10')
+
+def test_limits_returning_artists():
+    c,o,info=make()
+    for t in info['items'].values():t['artist']='One Artist'
+    with pytest.raises(ValueError,match='歌手'):
+        weekly.build(c,o,{},info,picks())
+
+
+def test_expanded_pool_has_many_seeds(monkeypatch):
+    import catalog
+    from types import SimpleNamespace as Box
+    c,o,info=make()
+    monkeypatch.setattr(weekly.time,'sleep',lambda *_:None)
+    monkeypatch.setattr(catalog,'brief',lambda t:t)
+    monkeypatch.setattr(catalog,'song_row',lambda t:t)
+    remote=c.remote['qqmusic']
+    c.tracks.clear()
+    songs=[track(i,artist='artist'+str(i)) for i in range(200)]
+    c.merge('qqmusic',dict(lists=[playlist('qqmusic',songs,'likes','likes')],time=1,
+                           tracks={t['key']:t for t in songs}))
+    def similar(t):
+        return [track(500+i+10*int(t['id']),artist='guest'+t['id']+'-'+str(i)) for i in range(10)]
+    remote.p=Box(rec_list_daily_songs=lambda:[],song_list_similar=similar)
+    pool=weekly.prepare(c,{},o,info['week'])
+    fresh=[t for t in pool['items'].values() if t['bucket']=='fresh']
+    assert len(fresh)>=150 and len({t['reference'] for t in fresh})>=25

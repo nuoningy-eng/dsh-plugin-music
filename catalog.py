@@ -180,7 +180,7 @@ class Catalog:
         t=self.tracks.get(key)
         if not t:return
         r=self.remote[t['source']]
-        r.guard();self.store.play(r.owner,key,event,(norm(t['title']),norm(t['artist'])))
+        r.guard();self.store.play(r.owner,key,event,(norm(t['title']),norm(t['artist'])),t)
         self.history.update(self.store.get('taste:'+r.owner,{}))
     def suggestions(self,mode='daily',source='',seed=None):
         return recommend(self.lists.values(),self.tracks,self.history,mode,source,seed)

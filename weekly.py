@@ -29,7 +29,7 @@ def eligible(c,a,owner):
 def prepare(c,a,owner,day):
     cache='week-pool:'+owner
     info=c.store.get(cache,{})
-    if info.get('week')==day:return info
+    if info.get('week')==day and info.get('format')==2:return info
     from catalog import brief,song_row
     remote=c.remote['qqmusic']
     remote.guard()
@@ -45,7 +45,12 @@ def prepare(c,a,owner,day):
         if sig in seen or not allowed(t,kind=='fresh') or artists[(kind,sig[1])]>=4:return
         seen.add(sig);artists[kind,sig[1]]+=1
         tracks[str(len(tracks)+1)]=dict(t,bucket=kind,reference=reason)
-    for t in anchor[:75]:
+    # Interleave artists before sampling so less frequent styles also seed discovery.
+    groups={}
+    for t in anchor:groups.setdefault(signature(t)[1],[]).append(t)
+    diverse=[g[i] for i in range(4) for g in groups.values() if len(g)>i]
+    for t in diverse:
+        if len(tracks)>=135:break
         years=[p['name'] for p in c.lists.values() if p['kind']=='own' and t['key'] in p['tracks']][:3]
         take(t,'heart','/'.join(years) or 'QQ红心')
     count=len(tracks)
@@ -53,17 +58,24 @@ def prepare(c,a,owner,day):
         for song in list(provider.rec_list_daily_songs())[:50]:take(song_row(song),'fresh','QQ日推')
     except Exception:pass
     used=set()
-    for t in anchor:
-        if len(used)>=14 or len(tracks)-count>=70:break
+    # Balance familiar anchors with a rotating sample from the long tail.
+    seeds=[g[0] for g in groups.values()]
+    tail=seeds[8:]
+    random.Random(day+'-discovery').shuffle(tail)
+    for t in seeds[:8]+tail:
+        if len(used)>=40 or len(tracks)-count>=180:break
         if t['artist'] in used:continue
         used.add(t['artist'])
         time.sleep(.25)
         try:
-            for song in provider.song_list_similar(brief(t))[:30]:take(song_row(song),'fresh',t['title'])
+            before=len(tracks)
+            for song in provider.song_list_similar(brief(t))[:30]:
+                take(song_row(song),'fresh',t['title'])
+                if len(tracks)-before>=6:break
         except Exception:continue
     remote.guard()
-    if count<5 or len(tracks)-count<5 or len(tracks)<50:raise ValueError('可用候选不足，未发布')
-    info=dict(week=day,items=tracks)
+    if count<5 or len(tracks)-count<5 or len(tracks)<140:raise ValueError('可用候选不足，未发布')
+    info=dict(week=day,items=tracks,format=2)
     c.store.put(cache,info)
     return info
 
@@ -79,7 +91,7 @@ def build(c,owner,a,info,episodes):
         title=clean(ep['title'],50)
         if title in titles:raise ValueError('主题重复')
         titles.add(title)
-        if not 10<=len(ep['picks'])<=20:raise ValueError('每期须有 10 至 20 首歌')
+        if not 28<=len(ep['picks'])<=32:raise ValueError('每期须有 28 至 32 首歌')
         rows=[]
         for ident,reason in ep['picks']:
             t=info['items'][str(ident)]
@@ -88,6 +100,7 @@ def build(c,owner,a,info,episodes):
             if k!='qqmusic:'+str(t['id']) or not allowed(t,t['bucket']=='fresh') or (k in liked)!=(t['bucket']=='heart'):raise ValueError('候选已变化，请重新选择')
             used.add(sig);ids.add(k)
             rows.append(dict(t,reason=clean(reason,160)))
+        if max(Counter(signature(t)[1] for t in rows).values())>2:raise ValueError('每期同一歌手最多两首')
         if {t['bucket'] for t in rows}!={'fresh','heart'}:raise ValueError('每期需有新发现和红心')
         import artwork
         scene=ep.get('scene')
@@ -126,7 +139,7 @@ def verify(c,owner,day):
     items=[c.store.get('past:'+owner+':'+str(i)) or c.store.get('edition:'+owner) for i in stamps]
     if not stamps:return {'week':day,'published':False}
     sizes=[len(x['tracks']) for x in items]
-    assert len(stamps)==5 and all(10<=n<=20 for n in sizes)
+    assert len(stamps)==5 and all(10<=n<=20 or 28<=n<=32 for n in sizes)
     assert all(t['created']==i and t['week']==day for t,i in zip(items,stamps))
     assert len({signature(t) for x in items for t in x['tracks']})==sum(sizes)
     return dict(week=day,published=True,sizes=sizes,unique=sum(sizes))

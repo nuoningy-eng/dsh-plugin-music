@@ -27,13 +27,17 @@ class Store:
     def __init__(self,path):
         self.db=sqlite3.connect(path,check_same_thread=False,timeout=10)
         self.db.execute('create table if not exists data(k text primary key, v text not null)')
+        self.db.execute('''create table if not exists listens(
+            id integer primary key, owner text not null, song text not null,
+            started integer not null, metadata text not null, outcome text not null)''')
+        self.db.execute('create index if not exists listens_owner on listens(owner,song,id)')
     def get(self,key,default=None):
         row=self.db.execute('select v from data where k=?',(key,)).fetchone()
         return json.loads(row[0]) if row else default
     def put(self,key,data):
         with self.db:
             self.db.execute('insert or replace into data values (?,?)',(key,json.dumps(data,ensure_ascii=False)))
-    def play(self,owner,key,event,signature=None):
+    def play(self,owner,key,event,signature=None,track=None):
         history=self.get('taste:'+owner,{})
         h=history.setdefault(key,{})
         if signature:h['signature']=signature
@@ -44,7 +48,16 @@ class Store:
             h['last']=int(time.time())
         else:
             raise ValueError('未知反馈')
-        self.put('taste:'+owner,history)
+        # Keep the timeline and cumulative counters in the same transaction.
+        with self.db:
+            if track and track.get('source')=='qqmusic' and event=='heard':
+                meta={k:track.get(k) for k in ('source','id','key','title','artist','album','duration')}
+                self.db.execute('insert into listens(owner,song,started,metadata,outcome) values(?,?,?,?,?)',
+                                (owner,key,h['last'],json.dumps(meta,ensure_ascii=False),'heard'))
+            elif event in ('skip','finish'):
+                self.db.execute('''update listens set outcome=? where outcome='heard' and
+                    id=(select max(id) from listens where owner=? and song=?)''',(event,owner,key))
+            self.db.execute('insert or replace into data values (?,?)',('taste:'+owner,json.dumps(history,ensure_ascii=False)))
 
 def by_year(lists,year):
     return [x for x in lists if x['kind']=='own' and x['year']==year and x['complete']]

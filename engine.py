@@ -2,7 +2,7 @@
 import os, sys, json, time, threading, asyncio, logging, traceback
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-import artwork
+import artwork, unified
 import radio,taste,portrait,re,trackcache,rotation,diskbuffer
 from archive import load as load_history
 from catalog import Catalog, Remote, brief
@@ -132,6 +132,8 @@ class Engine:
                         await self.call(self.cat.feedback,self.last,'skip')
                     self.played=0;self.saved=False;self.last=k;self.lastpos=0;self.heard=False
                 pos=t.get('position',0)
+                if k and self.saved and pos<3 and self.lastpos>=.85*t['duration']>0:
+                    self.played=0;self.saved=False;self.heard=False;self.lastpos=0
                 if k and t['state']=='playing' and 0<pos-self.lastpos<=2.5:
                     self.played+=pos-self.lastpos
                 self.lastpos=pos
@@ -430,12 +432,17 @@ class Engine:
             if o['key'].startswith('netease:'):
                 pl=next((x for x in self.archive.get('lists',[]) if x['key']==o['key']),None)
                 if not pl:raise ValueError('未找到本机历史')
-                return [self.archive['tracks'][k] for k in pl['tracks']]
+                rows=[self.archive['tracks'][k] for k in pl['tracks'] if k in self.archive['tracks']]
+                return unified.project(c,rows) if o.get('unified') else rows
             return radio.decorate(c,[c.tracks[k] for k in c.lists[o['key']]['tracks']])
         if op=='local':
+            if o.get('recent'):
+                remote=c.remote.get('qqmusic')
+                return unified.recent(c,remote.owner) if remote else []
             q=norm(o.get('q',''))
             tracks=self.archive.get('tracks',{}) if s=='netease' else c.tracks
             items=[x for x in tracks.values() if q in norm(x['title']+' '+x['artist']+' '+x['album'])][:200]
+            if s=='netease' and o.get('unified'):return unified.project(c,items)
             return items if s=='netease' else radio.decorate(c,items)
         if op in ('mix','agent'):
             mode=o.get('mode','daily')
@@ -461,8 +468,14 @@ class Engine:
         if self.lock.locked():raise ValueError('正在同步，请待当前任务完成')
         async with self.lock:
             if op=='feedback':
+                if o.get('event') not in ('love','less','reset'):raise ValueError('无效反馈')
                 await self.call(c.feedback,o['key'],o['event']);return {'saved':True}
             if op=='search':
+                if o.get('historyKey'):
+                    h=self.archive.get('tracks',{}).get(o['historyKey'])
+                    if not h or h['source']!='netease' or s!='qqmusic' or s not in c.remote:
+                        raise ValueError('请核对当前曲库')
+                    return await self.call(unified.resolve,c,h)
                 results=[]
                 for name in ([s] if s else list(c.remote)):
                     try:results+=await self.call(c.search,name,o['q'][:100])

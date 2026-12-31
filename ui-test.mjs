@@ -8,13 +8,30 @@ mkdirSync('.runtime',{recursive:true})
 const {chromium}=createRequire(import.meta.url)('playwright')
 const bridge=new Bridge()
 let mock=true,coverImage,simPlaying=false,notesCalls=0,missingInQueue=false
+const libraryCalls=[]
+let testingLibrary=false
 let longLists=false,playmode='loop',position=24,fixtureKey='qqmusic:3'
 const hearts=new Set(['qqmusic:1','qqmusic:3','qqmusic:5','qqmusic:7'])
 let pending,commits=0,selection
 const votes=new Set()
 let playCalls=0,queueActive=false,queueEdition=null,todayEdition=499,calendarDay='2026-12-26'
 const editions=Array.from({length:5},(_,i)=>({created:500-i,title:'私选示例 '+(i+1),planned:'2026-12-'+(25+i),count:8}))
-const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
+const synthetic=args=>{
+ const {op,key,value,sort,full,action,keys,index,edition,liked,source,historyKey,recent}=args
+ if(testingLibrary){
+   libraryCalls.push(args)
+   const row=(id,liked=false)=>({key:'qqmusic:'+id,source:'qqmusic',title:'曲目'+id,artist:'样例',liked,duration:195})
+   if(op==='local'&&recent)return [{...row(3),listenedAt:1750000000,plays:3}]
+   if(op==='list'||op==='local'){
+     if(key==='netease:7'||source==='netease')return [
+       {...row(1,true),historyKey:'netease:1'},
+       {title:'曲目2 Live',artist:'演唱者',source:'netease',key:'netease:2',duration:200},
+       {...row(3),historyKey:'netease:3'}
+     ]
+     return [row(1,true)]
+   }
+   if(op==='search'&&historyKey==='netease:2')return {...row(2),historyKey}
+ }
  if(op==='lyrics')return {lines:['雨后的街角','一把蓝色的伞','水面映着招牌','慢慢变成一片海','远处还有人在等车','夜风从窗边经过','我们沿着河岸走','路灯一盏一盏亮起','小船停在桥下','今天不必匆忙','听一听雨后的声音','顺着水光回家','晚安，明天再见'].map((v,i)=>[4000*i,v,''])}
  if(op==='portrait'){
    const group=(name,count)=>({name,count,keys:['qqmusic:1'],examples:[{title:'夜空里',artist:'汀洲'},{title:'等一阵风',artist:'远山'}]})
@@ -60,7 +77,7 @@ const synthetic=({op,key,value,sort,full,action,keys,index,edition,liked})=>{
  return ['夜空里','等一阵风','漫步','岛屿的黄昏','北方来信','海岸线','序曲','落日之后'].map((title,i)=>({key:'qqmusic:'+i,liked:hearts.has('qqmusic:'+i),bucket:i%2?'heart':'fresh',title,artist:['汀洲','远山','白鸟','清禾'][i%4],source:'qqmusic',duration:198+12*i,reason:['我喜欢','2025 年歌单','收藏歌单'][i%3]}))
 }
 const server=http.createServer(handlerFor({call(a){
- if(!(mock&&['artRead','artStatus','voteEdition','portrait','lyrics','play','selection','commit'].includes(a.op))&&!['addToPlaylist','control','comments','queue','home','status','mix','list','local','edit','summary'].includes(a.op))throw Error('unexpected request')
+ if(!(mock&&['search','artRead','artStatus','voteEdition','portrait','lyrics','play','selection','commit'].includes(a.op))&&!['addToPlaylist','control','comments','queue','home','status','mix','list','local','edit','summary'].includes(a.op))throw Error('unexpected request')
  return mock?{ok:true,data:synthetic(a)}:bridge.call(a)
 }}))
 // Chromium blocks some ephemeral ports on Windows, including 6665–6669.
@@ -507,9 +524,46 @@ try{
  await page.locator('footer .time span').first().click()
  assert.ok(await page.locator('#modeMenu').isHidden())
  assert.equal(await page.locator('footer button').filter({hasText:'评论'}).count(),0)
- await page.selectOption('#platform','netease')
- await page.locator('.song .net').waitFor()
- assert.equal(await page.locator('.song button,#pair:visible,#playAll:visible,#sync:visible').count(),0)
+ {
+  testingLibrary=true
+  assert.equal(await page.locator('#platform').count(),0)
+  const nav=page.locator('#lists>.nav').filter({hasText:'我喜欢'})
+  assert.equal(await nav.count(),1)
+  await nav.click()
+  await page.locator('.song .net').waitFor()
+  const songs=page.locator('#rows .song')
+  const ids=()=>songs.evaluateAll(es=>es.map(e=>e.dataset.key))
+  assert.deepEqual(await ids(),['qqmusic:1','netease:2','qqmusic:3'])
+  assert.match(await songs.nth(1).innerText(),/Live/)
+  assert.equal(await songs.nth(1).locator('.heart,.addList').count(),0)
+  assert.equal(await songs.nth(0).locator('.heart').getAttribute('aria-pressed'),'true')
+  assert.equal(await songs.nth(2).locator('.heart').getAttribute('aria-pressed'),'false')
+  const playAndCheck=async(selector,keys,index)=>{
+    const pending=page.waitForResponse(r=>r.url().endsWith('/rpc')&&r.request().postDataJSON()?.op==='play')
+    await page.click(selector)
+    await pending
+    const call=libraryCalls.filter(x=>x.op==='play').at(-1)
+    assert.deepEqual(call.keys,keys)
+    assert.equal(call.index,index)
+    await page.waitForFunction(()=>document.querySelector('#now strong').textContent==='岛屿的黄昏')
+  }
+  const keys=['qqmusic:1','qqmusic:3']
+  await playAndCheck('#playAll',keys,0)
+  await playAndCheck('.song[data-key="qqmusic:3"] .meta',keys,1)
+  await page.click('.song[data-key="qqmusic:3"] .addList')
+  assert.equal(await page.locator('#detail option[value^="netease:"]').count(),0)
+  await page.click('#close')
+  await playAndCheck('.findQQ',['qqmusic:1','qqmusic:2','qqmusic:3'],1)
+  await page.fill('#q','曲目')
+  await page.press('#q','Enter')
+  await page.locator('.song .net').waitFor()
+  assert.deepEqual(await ids(),['qqmusic:1','netease:2','qqmusic:3'])
+  await page.click('#recent')
+  await page.locator('.song .why').filter({hasText:'播放 3 次'}).waitFor()
+  assert.deepEqual(await ids(),['qqmusic:3'])
+  assert.ok(!libraryCalls.some(x=>['commit','edit','addToPlaylist'].includes(x.op)))
+  testingLibrary=false
+ }
  await page.click('#forYou')
  await page.waitForFunction(()=>document.querySelectorAll('.song').length===8)
  for(const [w,h] of [[1160,760],[390,760]]){

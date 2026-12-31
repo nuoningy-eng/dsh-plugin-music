@@ -15,7 +15,7 @@ function dateHint(ep){
   const date=ep.planned?.slice(5).replace('-','/')||''
   return ep.created===state.todayEdition?'今日':date
 }
-let state={lists:[],providers:{}},rows=[],limit=70,view='home',mode='daily',filter='qqmusic',current='',queue=[],playing='',version=-1,toastTimer,serial=0,agentStamp,dialogType='',tick,refreshing=false
+let state={lists:[],providers:{}},rows=[],limit=70,view='home',mode='daily',current='',queue=[],playing='',version=-1,toastTimer,serial=0,agentStamp,dialogType='',tick,refreshing=false
 function error(msg){
   if($('dialog').open){
     let e=$('detail').querySelector('.alert')
@@ -50,7 +50,7 @@ function arrangeSleeve(){
   intro.classList.toggle('illustrated',show)
   if(show){
     intro.append($('actions'))
-    $('platform').before($('status'))
+    $('toolbar').append($('status'))
     $('playAll').after($('voteEdition'))
   }else{
     $('toolbar').after($('actions'))
@@ -183,13 +183,14 @@ $('settings').onclick=run(async()=>{
     clear(area)
     area.append(node('strong','DSH 自动私选'))
     if(!data.available){area.append(node('p','当前 DSH 未提供定时任务或工具服务。你仍可使用本地推荐。'));return}
-    area.append(node('p','每周五 18:00（北京时间），生成 5 期，每期 10–20 首。使用 DSH 默认会话模型和额度，偏好摘要、点赞主题和候选曲目将进入该模型的会话。仅写本地私选。'))
+    area.append(node('p','每周五 18:00（北京时间），生成 5 期，每期约 30 首，混合多种风格。使用 DSH 默认会话模型和额度，偏好摘要、点赞主题和候选曲目将进入该模型的会话。仅写本地私选。'))
     const toggle=btn(data.enabled?'暂停每周私选':'启用每周私选',async()=>{
       if(!data.enabled&&!window.confirm('确认使用当前 QQ 账号的偏好和曲目资料创建 DSH 模型任务？若另有推荐计划，请避免重复启用。'))return
       toggle.disabled=true
       try{await displayPlan(await rpc('weeklySetting',{enabled:!data.enabled}))}
       finally{toggle.disabled=false}
     },data.enabled?'':'solid')
+    if(data.enabled&&data.legacy)area.append(node('small','已有旧版任务，关闭再开启即可更新选曲规则。'))
     if(!data.enabled&&!state.providers.qqmusic?.connected){toggle.disabled=true;area.append(node('p','先连接 QQ 音乐账号。'))}
     area.append(toggle)
     if(data.enabled&&data.next)area.append(node('p','下次运行 · '+new Date(data.next).toLocaleString('zh-CN')))
@@ -205,7 +206,7 @@ function connection(){
       const count=state.lists.filter(x=>x.source===s).length
       info.append(node('strong',n),node('small','本机只读 · '+count+' 张歌单 · 不再同步'))
       line.append(info)
-      if(count)line.append(btn('查看历史',async()=>{close();await historyView()}))
+      if(count)info.append(node('small','已并入我的音乐，红心和歌单只写 QQ'))
       d.append(line);continue
     }
     info.append(node('strong',n),node('small',p.error||p.progress||(p.connected?'已连接 · '+state.lists.filter(x=>x.source===s).length+' 张歌单':'未连接')))
@@ -237,8 +238,9 @@ function signout(s){
 function navigation(){
   clear($('lists'))
   $('forYou').classList.toggle('active',view==='home')
-  const data=state.lists.filter(x=>!filter||x.source===filter)
-  if(filter==='qqmusic'&&state.series?.length){
+  const data=libraryGroups()
+  $('recent').classList.toggle('active',view==='recent')
+  if(state.series?.length){
     const group=node('div',null,'seriesNav')
     group.append(node('h3','私选歌单'))
     for(const ep of state.series.slice(0,5)){
@@ -255,15 +257,15 @@ function navigation(){
     if(!items.length)continue
     if(title!=='我喜欢')$('lists').append(node('h3',title))
     for(const x of items){
-      const suffix=!filter&&data.some(y=>x.name===y.name&&x.source!==y.source)?' · '+(x.source==='qqmusic'?'QQ':'云'):''
+      const badge=x.history?'合并':x.source==='netease'?'历史':x.complete?x.count:'待刷新'
       const b=btn('',()=>openList(x.key),'nav'+(view==='list'&&current===x.key?' active':''))
-      b.append(node('span',x.name+suffix),node('small',x.complete||x.source==='netease'?x.count:'待刷新'));b.title=x.name+' · '+names[x.source]
+      b.append(node('span',x.kind==='likes'?'我喜欢':x.name),node('small',badge));b.title=x.name+' · '+(x.history?'QQ 音乐与网易云历史':names[x.source])
       $('lists').append(b)
     }
   }
 }
 function start(title,desc,kind){
-  for(const id of ['sync','playAll'])$(id).hidden=filter==='netease'
+  $('matchHistory').hidden=true
   document.querySelector('.intro .coverZoom')?.remove()
   document.querySelector('main>.editionArt')?.remove()
   clearTimeout(artTimer);autoColor='';repaint()
@@ -279,12 +281,12 @@ function start(title,desc,kind){
     if(k==='personal')b.title='Agent 私选 · '+(state.series?.find(x=>x.created===defaultEdition())?.title||state.edition.title)
     $('modes').append(b)
   }
-  if(view==='search'&&filter==='qqmusic')for(const [k,v] of [['local','我的曲库'],['search','平台搜索']])$('modes').append(btn(v,()=>search(k),mode===k?'active':''))
+  if(view==='search')for(const [k,v] of [['local','我的曲库'],['search','QQ 搜索']])$('modes').append(btn(v,()=>search(k),mode===k?'active':''))
   document.querySelector('section').scrollTop=0;navigation()
 }
 function show(data){
   rows=data;limit=70
-  $('playAll').disabled=!rows.length
+  refreshPlayActions()
   render()
 }
 function allEditions(){
@@ -345,14 +347,13 @@ function editionSwitcher(stamp){
   $('playAll').after(group)
 }
 async function mix(m=state.edition?.title?'personal':'daily',seed,stamp,refresh=false){
-  filter=$('platform').value='qqmusic'
   const n=++serial;view='home';mode=m;current=''
   if(m==='personal'&&state.edition?.title){
     if(!refresh)manualEdition=!!stamp
     stamp=stamp||defaultEdition()
     const requested=state.series?.find(x=>x.created===stamp)
     start(requested?.title||state.edition.title,requested?'正在切换歌单…':state.edition.summary,'AGENT · 私选')
-    const edition=await rpc('mix',{mode:m,source:filter,edition:stamp,full:true})
+    const edition=await rpc('mix',{mode:m,source:'qqmusic',edition:stamp,full:true})
     const data=edition.tracks
     if(n!==serial)return
     activeEdition=edition.created
@@ -371,7 +372,7 @@ async function mix(m=state.edition?.title?'personal':'daily',seed,stamp,refresh=
   }
   start(({daily:'今日推荐',focus:'专注时刻',memory:'那些年',new:'发现新歌'})[m]||m+' 年精选',
     ({daily:'正在按你的口味挑选新发现和 QQ 红心…',focus:'优先选择带器乐、钢琴或原声标记的曲目。',memory:'重温你历年收藏过的歌。',new:'排除已知曲库和本机听过的歌，无法覆盖所有设备的播放历史。'})[m]||'从这一年的歌单里挑选。','PERSONAL RADIO')
-  const data=await rpc('mix',{mode:m,source:filter,seed})
+  const data=await rpc('mix',{mode:m,source:'qqmusic',seed})
   if(n!==serial)return
   if(m==='daily'){
     const fresh=data.filter(x=>x.bucket==='fresh').length,liked=data.filter(x=>x.liked).length
@@ -379,45 +380,129 @@ async function mix(m=state.edition?.title?'personal':'daily',seed,stamp,refresh=
   }
   show(data)
 }
-async function historyView(){
-  const x=state.lists.find(x=>x.source==='netease')
-  if(x)return openList(x.key)
-  filter=$('platform').value='netease';++serial;view='history';current=''
-  start('网易云历史','此 QQ 账号没有关联的本机历史。','ARCHIVE');show([])
+// Keep provider records separate from the presentation. Write targets always
+// come from the original QQ inventory, never from these grouped entries.
+const isQQ=t=>t?.source==='qqmusic'&&t.key?.startsWith('qqmusic:')
+function libraryGroups(){
+  const qq=state.lists.filter(isQQ).map(x=>({...x}))
+  const archive=state.lists.filter(x=>x.source==='netease')
+  const label=x=>x.kind==='likes'?'likes':'name:'+x.name.normalize('NFKC').trim().toLowerCase()
+  const others=[]
+  for(const h of archive){
+    const hits=qq.filter(t=>label(t)===label(h))
+    if(hits.length===1&&archive.filter(t=>label(t)===label(h)).length===1)hits[0].history=h
+    else others.push(h)
+  }
+  return qq.concat(others)
+}
+function combine(primary,history){
+  const result=[],seen=new Set()
+  for(const t of [...primary,...history]){
+    if(seen.has(t.key))continue
+    seen.add(t.key)
+    result.push(t)
+  }
+  return result
 }
 async function openList(key){
-  const x=state.lists.find(x=>x.key===key)
+  const x=libraryGroups().find(t=>t.key===key||t.history?.key===key)
   if(!x)return mix()
-  filter=$('platform').value=x.source
   const n=++serial;view='list';current=x.key
-  start(x.name,names[x.source]+(x.source==='netease'?' · 本机只读':'')+'　·　'+x.count+' 首'+(x.complete?'':'　·　数据不完整，暂不可写'+(x.reported?'（平台标记 '+x.reported+' 首）':'')),'MY LIBRARY')
-  const data=await rpc('list',{key});if(n===serial)show(data)
+  const hint=x.history?'QQ 音乐与网易云历史':isQQ(x)?'QQ 音乐':'网易云历史 · 只读'
+  start(x.name,hint+' · 正在读取…','MY LIBRARY')
+  const parts=await Promise.all([x,x.history].filter(Boolean).map(t=>rpc('list',{key:t.key,unified:true})))
+  if(n!==serial)return
+  const data=combine(parts[0],parts[1]||[])
+  $('desc').textContent=hint+' · '+data.length+' 首'+(isQQ(x)&&!x.complete?' · QQ 歌单未读全，暂不可写':'')
+  show(data)
+}
+async function recent(){
+  const n=++serial;view='recent';current=''
+  start('最近播放','保存在本机 · 按最近播放时间排列','LISTENING HISTORY')
+  const data=await rpc('local',{source:'qqmusic',recent:true})
+  if(n===serial)show(data)
 }
 async function search(op){
-  const q=$('q').value.trim();if(!q)return filter==='netease'?historyView():mix()
-  if(filter==='netease')op='local'
+  const q=$('q').value.trim()
+  if(!q)return mix()
   const n=++serial;view='search';mode=op;current=''
-  start(q,op==='local'?'在已同步的曲库中搜索':'仅搜索已连接的平台','SEARCH')
-  clear($('rows'));$('rows').append(node('p','正在搜索…'))
-  const result=await rpc(op,{q,source:filter})
-  if(n===serial)show(result)
+  start(q,op==='local'?'在 QQ 曲库和网易云历史中查找':'从 QQ 音乐查找新歌','SEARCH')
+  $('rows').append(node('p','正在搜索…'))
+  const [qq,history]=await Promise.all([
+    rpc(op,{q,source:'qqmusic'}),
+    op==='local'&&state.lists.some(x=>x.source==='netease')?rpc('local',{q,source:'netease',unified:true}):[]
+  ])
+  if(n===serial)show(combine(qq,history))
 }
+function refreshPlayActions(){
+  const playable=rows.filter(isQQ).length,missing=rows.length-playable
+  $('playAll').disabled=!playable
+  $('playAll').textContent=missing?'▶　播放已匹配 '+playable+' 首':'▶　播放全部'
+  const b=$('matchHistory')
+  b.hidden=!missing
+  const remaining=rows.filter(x=>!isQQ(x)&&!x.checked).length
+  b.disabled=!remaining
+  b.textContent=remaining?'匹配 QQ 版本 · '+Math.min(20,remaining)+' 首':'未匹配 '+missing+' 首'
+  b.title='按曲名和歌手向 QQ 查找，每次最多 20 首。仅匹配同一录音，不修改歌单。'
+}
+async function resolveHistory(track,autoplay=false){
+  const n=serial
+  const t=await rpc('search',{source:'qqmusic',historyKey:track.key})
+  if(n!==serial||!rows.includes(track))return
+  if(!isQQ(t)){
+    track.checked=true
+    if(autoplay)error('未找到唯一对应的 QQ 版本，已保留历史记录')
+    return
+  }
+  return t
+}
+let matchingHistory=false
+async function matchHistory(one){
+  if(matchingHistory)return
+  const n=serial,b=$('matchHistory')
+  const pending=one?[one]:rows.filter(x=>!isQQ(x)&&!x.checked).slice(0,20)
+  const found=new Map()
+  matchingHistory=true;b.disabled=true
+  try{
+    for(const [i,t] of pending.entries()){
+      if(n!==serial)return
+      b.textContent='匹配中 '+(i+1)+' / '+pending.length
+      const linked=await resolveHistory(t,!!one)
+      if(linked)found.set(t.key,linked)
+      if(!one&&i+1<pending.length)await new Promise(r=>setTimeout(r,400))
+    }
+  }finally{
+    matchingHistory=false
+    if(n===serial){
+      const existing=new Set(rows.filter(isQQ).map(t=>t.key))
+      const keep=rows.filter(t=>!existing.has(found.get(t.key)?.key))
+      rows=combine(keep.map(t=>found.get(t.key)||t),[])
+      render();refreshPlayActions()
+    }
+  }
+  if(one&&n===serial&&found.has(one.key))await play(rows.findIndex(t=>t.key===found.get(one.key).key))
+}
+$('matchHistory').onclick=run(()=>matchHistory())
+$('recent').onclick=run(recent)
 function render(append=false){
   const list=$('rows')
   if(!append)clear(list)
   if(!rows.length){
     const loading=Object.values(state.providers).some(x=>x.progress)
-    list.append(node('p',loading?'正在同步曲库，完成后将自动显示。':!state.lists.length?'连接音乐账号后，这里会显示你的推荐。':'没有匹配的歌曲。','empty'))
+    list.append(node('p',loading?'正在同步曲库，完成后将自动显示。':!state.lists.length?'连接音乐账号后，这里会显示你的推荐。':view==='recent'?'播放几秒后，歌曲会出现在这里。':'没有匹配的歌曲。','empty'))
     if(!loading&&!state.lists.length)list.append(btn('连接账号',connection,'solid'))
   }
   const startAt=append?list.childElementCount:0
   rows.slice(startAt,limit).forEach((x,offset)=>{
     const i=startAt+offset
     const item=node('div',null,'song');item.dataset.key=x.key
-    if(x.source==='netease'){
-      const meta=node('div',null,'meta')
+    if(!isQQ(x)){
+      item.classList.add('unmatched')
+      const meta=btn('',e=>{if(e.detail<=1)return matchHistory(x)},'meta')
       meta.append(node('strong',x.title),node('small',x.artist||'未知歌手'))
-      item.append(node('span',String(i+1),'num'),meta,node('span',x.album,'sub'),node('span','历史','src net'),node('small',fmt(x.duration),'len'))
+      const find=btn(x.checked?'未匹配 · 重试':'找 QQ 版本',()=>matchHistory(x),'findQQ')
+      find.title='用曲名和歌手搜索 QQ 音乐，唯一匹配时播放'
+      item.append(node('span',String(i+1).padStart(2,'0'),'num'),meta,node('span',x.album,'sub'),node('span','历史','src net'),node('small',fmt(x.duration),'len'),find)
       list.append(item);return
     }
     const pick=e=>{if(e.detail<=1)return play(i)}
@@ -427,6 +512,7 @@ function render(append=false){
     })
     meta.append(node('strong',x.title),node('small',x.artist||'未知歌手'))
     item.classList.add('qqSong')
+    if(view==='recent')meta.append(node('span',new Date(x.listenedAt*1000).toLocaleString()+(x.plays?' · 播放 '+x.plays+' 次':''),'why'))
     const addList=btn('＋ 歌单',()=>choosePlaylist(x),'addList')
     addList.title='加入歌单 · '+x.title
     addList.setAttribute('aria-label',addList.title)
@@ -440,7 +526,7 @@ function render(append=false){
       meta.append(node('span',x.reason,'why'))
       label.textContent=x.album||''
     }
-    item.append(number,meta,label,node('span',x.bucket==='fresh'?'新发现':x.bucket==='heart'?'回听':'QQ 音乐','src'+(x.source==='netease'?' net':'')),node('small',fmt(x.duration),'len'),addList,heart,more)
+    item.append(number,meta,label,node('span',x.historyKey?'已匹配':x.bucket==='fresh'?'新发现':x.bucket==='heart'?'回听':'QQ 音乐','src'),node('small',fmt(x.duration),'len'),addList,heart,more)
     list.append(item)
   })
   $('more').hidden=rows.length<=limit
@@ -502,7 +588,7 @@ function followTrack(){
   followOnReturn=false
   if(!playing||pendingKey)return
   if(queueVisible())revealTrack($('queueList'),$('queueList').querySelector('[aria-current]'))
-  if(queueSource!==listSource()||filter!=='qqmusic')return
+  if(queueSource!==listSource())return
   if(expanded()){followOnReturn=true;return}
   const index=rows.findIndex(x=>x.key===playing)
   if(index<0)return
@@ -513,8 +599,11 @@ function followTrack(){
   revealTrack($('rows').closest('section'),$('rows').children[index])
 }
 async function play(i,fromQueue=false){
-  if(!fromQueue&&filter!=='qqmusic')return
-  const set=fromQueue?queue:rows.slice(0,3000),t=set[i]
+  const sourceRows=fromQueue?queue:rows
+  const target=sourceRows[i]
+  const set=sourceRows.filter(isQQ).slice(0,3000)
+  i=set.indexOf(target)
+  const t=set[i]
   if(!t)throw Error('请缩小播放列表')
   if(pendingKey===t.key)return
   const source=fromQueue?queueSource:listSource()
@@ -539,7 +628,7 @@ async function play(i,fromQueue=false){
 }
 let heartPending='',addingHeart=false
 function paintHearts(){
-  for(const [host,items] of [[$('rows'),rows],[$('queueList'),queue]])
+  for(const [host,items] of [[$('rows'),rows.filter(isQQ)],[$('queueList'),queue]])
   for(const [i,b] of host.querySelectorAll('button.heart').entries()){
     const t=items[i]
     if(!t)continue
@@ -556,7 +645,7 @@ function paintHearts(){
   }
 }
 function askHeart(t){
-  if(heartPending)return
+  if(heartPending||!isQQ(t))return
   const target=state.lists.find(p=>p.source==='qqmusic'&&p.kind==='likes')
   if(!target?.complete||state.providers.qqmusic?.progress){
     const d=dialog('QQ 红心暂不可用','heart')
@@ -618,6 +707,8 @@ function defaultList(){
   return writableLists().find(x=>x.name===String(new Date().getFullYear()))?.key||''
 }
 function choosePlaylist(t,batch=false,selected=defaultList(),sourceRows=rows){
+  if(!isQQ(t))return
+  sourceRows=sourceRows.filter(isQQ)
   const d=dialog('加入歌单','addToPlaylist')
   const targets=writableLists()
   d.append(node('strong',t.title),node('p',t.artist))
@@ -656,7 +747,7 @@ function edit(t,fromQueue=false){
     review(await rpc('edit',{key:t.key,target:select.value,action:'add'}))
   },'solid'))
   const x=state.lists.find(x=>x.key===current)
-  if(!fromQueue&&view==='list'&&x&&x.kind==='own'&&x.complete)d.append(btn('从当前歌单移除…',async()=>review(await rpc('edit',{key:t.key,target:x.key,action:'remove'})),'warn'))
+  if(!fromQueue&&view==='list'&&x&&isQQ(x)&&!t.historyKey&&x.kind==='own'&&x.complete)d.append(btn('从当前歌单移除…',async()=>review(await rpc('edit',{key:t.key,target:x.key,action:'remove'})),'warn'))
   d.append(node('p','只影响个人推荐'),btn(t.rating===1?'已偏好这首':'多推荐类似歌曲',async()=>{await rpc('feedback',{key:t.key,event:'love'});t.rating=1;close();error('偏好已保存在本机')}),btn('减少推荐这首',async()=>{await rpc('feedback',{key:t.key,event:'less'});close();if(view==='home')await mix(mode,null,mode==='personal'?activeEdition:undefined,true)}),btn('清除偏好',async()=>{await rpc('feedback',{key:t.key,event:'reset'});t.rating=0;close();render()}))
 }
 function review(plan){
@@ -724,7 +815,7 @@ function display(p){
   player(p.player)
   const values=Object.entries(p.providers)
   $('status').textContent=values.map(([k,v])=>v.progress?names[k]+' '+v.progress:v.error||'').filter(Boolean).join('　')||
-    (values.some(([,v])=>v.errors)?'部分歌单未读全':state.lists.filter(x=>x.source===filter).length+' 张'+(filter==='netease'?'历史歌单':'歌单'))
+    (values.some(([,v])=>v.errors)?'部分歌单未读全':libraryGroups().length+' 张歌单')
   $('status').classList.toggle('warn',values.some(([,v])=>v.progress||v.error||v.errors))
   $('sync').disabled=values.some(([,v])=>v.progress)
 }
@@ -744,7 +835,7 @@ async function load(){
     await mix(mode,null,mode==='personal'&&hold?activeEdition:undefined,true)
   }
   else if(view==='search')await search(mode)
-  else if(view==='history')await historyView()
+  else if(view==='recent')await recent()
   else if(view==='selection')show(await rpc('selection',{keys:rows.map(t=>t.key)}))
   if($('dialog').open&&dialogType==='account')connection()
 }
@@ -758,7 +849,7 @@ async function poll(){
     const stamp=JSON.stringify(s.agent)
     if(s.agent&&stamp!==agentStamp&&!$('dialog').open){
       agentStamp=stamp
-      if(!s.queueActive&&!pendingKey&&!expanded()&&view==='home'&&!manualEdition&&s.agent.mode){filter=$('platform').value='qqmusic';await mix(s.agent.mode,s.agent.seed)}
+      if(!s.queueActive&&!pendingKey&&!expanded()&&view==='home'&&!manualEdition&&s.agent.mode){await mix(s.agent.mode,s.agent.seed)}
     }
   }catch{ $('status').classList.add('warn');$('status').textContent='连接中断，正在重试' }
   finally{refreshing=false;clearTimeout(tick);tick=setTimeout(poll,document.hidden?12000:pendingKey?(performance.now()-pendingAt<2200?110:320):expanded()?950:2400)}
@@ -766,10 +857,10 @@ async function poll(){
 $('search').onsubmit=run(e=>{e.preventDefault();return search('local')})
 $('brand').onclick=$('forYou').onclick=run(()=>mix())
 $('more').onclick=()=>{limit+=100;render(true)}
-$('accounts').onclick=connection;$('sync').onclick=run(async()=>{await rpc('sync',{source:filter});await poll()})
-$('close').onclick=close;$('playAll').onclick=run(()=>play(0))
+$('accounts').onclick=connection;$('sync').onclick=run(async()=>{await rpc('sync',{source:'qqmusic'});await poll()})
+$('close').onclick=close;$('playAll').onclick=run(()=>play(rows.findIndex(isQQ)))
 $('shuffle').onclick=run(()=>mix(mode,Date.now()))
-$('platform').onchange=run(()=>{filter=$('platform').value;return filter==='netease'?historyView():mix()})
+
 // The drawer has its own request lifetime and never replaces the current song list.
 let queueRequest=0,commentsFromList=false
 const queueVisible=()=>!$('queueLayer').hidden
@@ -844,8 +935,9 @@ $('queueClose').onclick=()=>queueOpen(false)
 $('locateQueue').onclick=locateQueue
 $('queueLayer').onclick=e=>{if(e.target===$('queueLayer'))queueOpen(false)}
 for(const [id,action] of [['prev','previous'],['next','next'],['toggle','toggle']])$(id).onclick=run(async()=>{if(!playing&&!pendingKey){
-    if(!rows.length||filter!=='qqmusic')return error('请先选择一首 QQ 音乐歌曲')
-    return play(action==='previous'?Math.min(rows.length,3000)-1:0)
+    const playable=rows.filter(isQQ).slice(0,3000)
+    if(!playable.length)return error('请先匹配或选择一首 QQ 音乐歌曲')
+    return play(rows.indexOf(action==='previous'?playable.at(-1):playable[0]))
   }if(pendingKey&&action!=='toggle'){++playIntent;pendingKey='';waitingTrack=null}
   await rpc('control',{action});await poll()})
 for(const action of ['seek','volume'])$(action).onchange=run(async e=>{await rpc('control',{action,value:Number(e.target.value)});e.target.blur()})
@@ -918,9 +1010,15 @@ async function openPortrait(edition){
   const wordless=total('language','器乐')
   if(rock&&folk&&wordless){
     top.append(node('strong','从人声里的故事，到乐队的爆发力'))
-    top.append(node('p','样本里，独立与摇滚有 '+rock+' 首，民谣与唱作有 '+folk+' 首。还有 '+wordless+' 首无词器乐，适合单独编一期，让旋律接替人声。'))
+    top.append(node('p','样本里，独立与摇滚有 '+rock+' 首，民谣与唱作有 '+folk+' 首。还有 '+wordless+' 首无词器乐，适合穿插在不同人声之间。'))
   }else top.append(node('strong','你的红心和自建歌单'))
   top.append(node('small',p.total+' 首去重收藏　·　'+p.both+' 首两边都有　·　'+p.labeled+' 首已标曲风'))
+  if(p.listening){
+    const l=p.listening
+    top.append(node('small','听过 '+l.heard+' 次 · '+l.repeated+' 首反复听完 · 早跳 '+p.events.skip+' 次'))
+    if(l.artists.length)top.append(node('p','常听完的歌手　'+l.artists.slice(0,5).map(x=>x[0]).join('、')))
+    if(l.replays.length)top.append(node('small','反复听完　'+l.replays.slice(0,3).map(([name,,n])=>name+' × '+n).join('　')))
+  }
   const tabs=node('div',null,'portraitTabs'),body=node('div',null,'portraitBody')
   const labels={style:'曲风',sound:'编曲',mood:'情绪',theme:'主题',language:'语言',year:'年份',version:'版本'}
   function choose(axis){
@@ -945,7 +1043,7 @@ async function openPortrait(edition){
       if(g.keys.length)extra.append(btn('查看 QQ 曲目 · '+g.keys.length+' 首',async()=>{
         const data=await rpc('selection',{keys:g.keys})
         if(!data.length)throw Error('曲库已变更，请重新打开画像')
-        close();++serial;filter=$('platform').value='qqmusic';view='selection';current=''
+        close();++serial;view='selection';current=''
         start(g.name,labels[axis]+' · '+data.length+' 首 QQ 收藏','我的听歌画像')
         show(data)
       },'solid'))

@@ -20,6 +20,28 @@ def group(rows,axis):
         items.append(dict(name=name,count=len(tracks),examples=[dict(title=t['title'],artist=t['artist']) for t in ex[:5]]))
     return sorted(items,key=lambda item:-item['count'])
 
+def listening(c,owner,labels):
+    # Play counts are weak signals. Never infer a heart from background playback.
+    repeats=[];artists=Counter();styles=Counter();skips=Counter()
+    for k,h in c.history.items():
+        if not h.get('heard') and not h.get('finish'):continue
+        t=c.tracks.get(k)
+        sig=tuple(h.get('signature') or (signature(t) if t else ()))
+        if len(sig)!=2 or not all(sig):continue
+        title,artist=(t['title'],t['artist']) if t else sig
+        done=h.get('finish',0)
+        if h.get('skip',0)>done:skips[artist]+=1
+        if h.get('rating')==-1 or not done:continue
+        weight=min(3,done)
+        artists[artist]+=weight
+        style=labels.get(fingerprint(sig),{}).get('style')
+        if style:styles[style]+=weight
+        if done>=2:repeats.append([title,artist,done,h.get('last',0)])
+    repeats.sort(key=lambda r:(-r[2],-r[3]))
+    return dict(heard=sum(h.get('heard',0) for h in c.history.values()),
+                repeated=len(repeats),replays=[r[:3] for r in repeats[:10]],
+                artists=artists.most_common(12),styles=styles.most_common(10),earlySkips=skips.most_common(6))
+
 def analyze(c,archive,owner):
     labels=c.store.get('portrait-labels:'+owner,{})
     songs={}
@@ -69,10 +91,10 @@ def analyze(c,archive,owner):
     events={e:sum(h.get(e,0) for h in c.history.values()) for e in ['finish','skip']}
     events['positive']=sum(h.get('rating')==1 for h in c.history.values())
     return dict(total=len(rows),both=sum(bool(t['qq'] and t['ne']) for t in rows),
-                labeled=sum('style' in t['tags'] for t in rows),excluded=len(allrows)-len(rows),axes=axes,events=events)
+                labeled=sum('style' in t['tags'] for t in rows),excluded=len(allrows)-len(rows),axes=axes,events=events,listening=listening(c,owner,labels))
 
 def brief(c,archive,owner):
     result=analyze(c,archive,owner)
-    return dict(total=result['total'],labeled=result['labeled'],
+    return dict(total=result['total'],labeled=result['labeled'],listening=result['listening'],
                 signals={a:[(g['name'],g['count'],[x['title'] for x in g['examples'][:2]]) for g in result['axes'][a][:8]] for a in AXES},
                 years={p['name']:[g['name'] for g in p['styles'][:2]] for p in result['axes']['year']})
