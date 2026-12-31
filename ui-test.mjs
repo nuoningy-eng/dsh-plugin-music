@@ -52,7 +52,7 @@ const synthetic=args=>{
    if(liked)votes.add(edition);else votes.delete(edition)
    return {created:edition,upvoted:liked}
  }
- if(full)return {upvoted:votes.has(edition),...(editions.find(ep=>ep.created===edition)||editions[0]),summary:'个人歌单',insights:['示例画像'],tracks:synthetic({op:'mix'})}
+ if(full)return {upvoted:votes.has(edition),...(editions.find(ep=>ep.created===edition)||editions[0]),summary:'QQ 红心与网易云历史',insights:['QQ 音乐与网易云本机历史'],tracks:synthetic({op:'mix'})}
  if(op==='control'&&action==='mode')playmode=value
  const l={key:fixtureKey,title:'岛屿的黄昏',artist:'清禾',album:'穿过蓝色港口',codec:'flac',hz:48000,source:'qqmusic',mode:playmode,state:simPlaying?'playing':'paused',position,duration:180,volume:70}
  const providers={qqmusic:{connected:true}}
@@ -74,7 +74,7 @@ const synthetic=args=>{
   return {done:1,uncertain:false,liked,message:'测试已确认'}
  }
  if(op==='home'||op==='status')return {version:99,player:l,providers,queueActive,queueEdition,todayEdition,calendarDay,series:editions,edition:{...editions[0],summary:'个人歌单',insights:['示例画像']},lists:['我喜欢','自驾出行','2025','2024','2023','2022','2021','2020','2019'].map((name,i)=>({name,year:i?name:'',kind:i?'own':'likes',key:'qqmusic:'+i,source:'qqmusic',complete:true,count:40+i})).concat({name:'以前喜欢',source:'netease',kind:'likes',key:'netease:7',complete:true,count:1})}
- return ['夜空里','等一阵风','漫步','岛屿的黄昏','北方来信','海岸线','序曲','落日之后'].map((title,i)=>({key:'qqmusic:'+i,liked:hearts.has('qqmusic:'+i),bucket:i%2?'heart':'fresh',title,artist:['汀洲','远山','白鸟','清禾'][i%4],source:'qqmusic',duration:198+12*i,reason:['我喜欢','2025 年歌单','收藏歌单'][i%3]}))
+ return ['夜空里','等一阵风','漫步','岛屿的黄昏','北方来信','海岸线','序曲','落日之后'].map((title,i)=>({key:'qqmusic:'+i,liked:hearts.has('qqmusic:'+i),bucket:i%2?'heart':'fresh',title,artist:['汀洲','远山','白鸟','清禾'][i%4],source:'qqmusic',duration:198+12*i,reason:['QQ 我喜欢','2025 年歌单','网易云历史'][i%3]}))
 }
 const server=http.createServer(handlerFor({call(a){
  if(!(mock&&['search','artRead','artStatus','voteEdition','portrait','lyrics','play','selection','commit'].includes(a.op))&&!['addToPlaylist','control','comments','queue','home','status','mix','list','local','edit','summary'].includes(a.op))throw Error('unexpected request')
@@ -92,6 +92,14 @@ try{
  browser=await chromium.launch({channel:'chrome',headless:true})
  const page=await browser.newPage({viewport:{width:1160,height:760}})
  page.setDefaultTimeout(6500)
+ const assertUnified=async()=>{
+   assert.equal(await page.locator('#platform,select[aria-label="筛选音乐平台"]').count(),0)
+   const copy=await page.evaluate(()=>{
+     const fields=document.querySelectorAll('section [title],section [aria-label],#dialog[open] [title],#dialog[open] [aria-label]')
+     return [document.body.innerText,...Array.from(fields,e=>[e.title,e.ariaLabel].join(' '))].join('\\n')
+   })
+   assert.doesNotMatch(copy,/QQ|网易云|筛选音乐平台/)
+ }
  const errors=[]
  page.on('pageerror',e=>errors.push(e.name))
  const url='http://127.0.0.1:'+server.address().port+'/music/'
@@ -111,6 +119,7 @@ try{
  await page.waitForFunction(()=>document.getElementById('desc').innerText.includes('首'))
  await page.locator('.song .meta').first().waitFor()
  await page.locator('.song').first().getByTitle('维护歌单和推荐偏好').click()
+ await assertUnified()
  const chosen=await page.locator('#detail select').evaluate(e=>e.options[e.selectedIndex]?.textContent)
  assert.equal(chosen,'请选择已有歌单')
  await page.locator('#close').click()
@@ -120,8 +129,11 @@ try{
  assert.equal(await page.locator('#modes button').first().innerText(),'私选')
  await page.getByRole('button',{name:'专注',exact:true}).click()
  await page.waitForFunction(()=>document.getElementById('title').innerText.includes('专注'))
+ await assertUnified()
  await page.locator('#accounts').click()
  assert.equal(await page.locator('#detail .line').count(),2)
+ assert.match(await page.locator('#detail').innerText(),/QQ 音乐/)
+ assert.match(await page.locator('#detail').innerText(),/网易云历史/)
  await page.locator('#close').click()
  mock=true
  await page.reload()
@@ -132,6 +144,7 @@ try{
  const checkEdition=async n=>page.waitForFunction(n=>document.querySelector('#episodeSwitch select')?.value===String(501-n)&&document.querySelector('#title').innerText==='私选示例 '+n,n)
  await checkEdition(2)
  {
+  await assertUnified()
   const selected=page.locator('#rows .song[aria-current=true]')
   await selected.waitFor()
   assert.equal(await selected.getAttribute('data-key'),fixtureKey)
@@ -449,11 +462,13 @@ try{
  await page.getByText('独立与摇滚',{exact:true}).waitFor()
  await page.screenshot({path:'.runtime/portrait-1160.png'})
  await page.locator('.groupRow summary').first().click()
- await page.getByRole('button',{name:'查看 QQ 曲目 · 1 首'}).waitFor()
+ await page.getByRole('button',{name:'查看曲目 · 1 首'}).waitFor()
+ await assertUnified()
  await page.getByRole('button',{name:'编曲'}).click()
  await page.getByText('木吉他',{exact:true}).waitFor()
  await page.getByText('本期选歌依据与反馈').click()
- await page.getByText('示例画像').waitFor()
+ await page.getByText('个人曲库与历史收藏',{exact:true}).waitFor()
+ await assertUnified()
  await page.locator('#close').click()
  await page.locator('.song .addList').nth(2).click()
  await page.getByText('批量选择').waitFor()
@@ -473,6 +488,7 @@ try{
  await page.locator('#close').click()
  await page.locator('.heart.liked').first().click()
  await page.getByText('确认取消喜欢',{exact:true}).waitFor()
+ await assertUnified()
  assert.equal(await page.locator('#detail input').count(),0)
  await page.locator('#close').click()
  assert.equal(commits,0)
@@ -531,6 +547,7 @@ try{
   assert.equal(await nav.count(),1)
   await nav.click()
   await page.locator('.song .net').waitFor()
+  await assertUnified()
   const songs=page.locator('#rows .song')
   const ids=()=>songs.evaluateAll(es=>es.map(e=>e.dataset.key))
   assert.deepEqual(await ids(),['qqmusic:1','netease:2','qqmusic:3'])
@@ -557,9 +574,11 @@ try{
   await page.fill('#q','曲目')
   await page.press('#q','Enter')
   await page.locator('.song .net').waitFor()
+  await assertUnified()
   assert.deepEqual(await ids(),['qqmusic:1','netease:2','qqmusic:3'])
   await page.click('#recent')
   await page.locator('.song .why').filter({hasText:'播放 3 次'}).waitFor()
+  await assertUnified()
   assert.deepEqual(await ids(),['qqmusic:3'])
   assert.ok(!libraryCalls.some(x=>['commit','edit','addToPlaylist'].includes(x.op)))
   testingLibrary=false
@@ -577,6 +596,8 @@ try{
   await page.locator('.curated .why').first().waitFor()
   assert(await page.evaluate(()=>document.body.scrollWidth===innerWidth))
   await page.locator('#episodeSwitch select').waitFor()
+  await assertUnified()
+  assert.match(await page.locator('#quality').getAttribute('title'),/音源 · QQ 音乐/)
   await page.screenshot({path:'.runtime/curated-'+w+'.png'})
   await page.locator('#now').click()
   await page.locator('#verses .verse.on').waitFor({timeout:4500})
